@@ -1,17 +1,20 @@
 import {asInstanceOf, byte, int, isInstanceOf, Nullable, panic, UUID} from "@opendaw/lib-std"
-import {ppqn, PPQN, TimeBase} from "@opendaw/lib-dsp"
+import {Interpolation, ppqn, PPQN, TimeBase} from "@opendaw/lib-dsp"
 import {
     AudioFileBox,
     AudioRegionBox,
     AudioUnitBox,
     MarkerBox,
+    NoteEventBox,
     NoteEventCollectionBox,
     NoteRegionBox,
-    TrackBox
+    TrackBox,
+    ValueEventBox,
+    ValueEventCollectionBox
 } from "@opendaw/studio-boxes"
 import {AudioUnitType} from "@opendaw/studio-enums"
 import {LinkSync} from "@/link/LinkSync"
-import {DeviceBoxUtils, InstrumentFactories, TrackType} from "@opendaw/studio-adapters"
+import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 
@@ -37,12 +40,23 @@ export namespace AgentBridge {
         position: ppqn, duration: ppqn, loopDuration: ppqn, label: string, notes: ReadonlyArray<NoteInfo>
     }
     export type DrumPlan = { label: string, samples: ReadonlyArray<DrumSample>, regions: ReadonlyArray<DrumRegion> }
+    // A synthesizer track with note regions (bass line, chords)
+    export type NotePlan = { label: string, regions: ReadonlyArray<DrumRegion> }
+    // New tempo for the project: a fixed value, optionally followed by tempo changes, and audio regions to move
+    export type TempoPlan = {
+        bpm: number, events: ReadonlyArray<{ position: ppqn, bpm: number }>
+        regions: ReadonlyArray<{ uuid: string, position: ppqn }>
+    }
     export type Api = {
         describe(): Nullable<ProjectInfo>
         audio(fileUuid: string, sampleRate: number): Promise<AudioInfo>
         addDrums(plan: DrumPlan): Promise<string>
         addAudio(name: string, wav: string, position: ppqn): Promise<string>
         link(): LinkSync.Status
+        addNotes(plan: NotePlan): string
+        notes(regionUuid: string): ReadonlyArray<NoteInfo>
+        setTempo(plan: TempoPlan): void
+        toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
     }
 
     export const install = (service: StudioService): void => {
@@ -51,7 +65,11 @@ export namespace AgentBridge {
             audio: (fileUuid, sampleRate) => audio(service, fileUuid, sampleRate),
             addDrums: plan => addDrums(service, plan),
             addAudio: (name, wav, position) => addAudio(service, name, wav, position),
-            link: () => LinkSync.status()
+            link: () => LinkSync.status(),
+            addNotes: plan => addNotes(service, plan),
+            notes: regionUuid => notes(service, regionUuid),
+            setTempo: plan => setTempo(service, plan),
+            toSeconds: positions => positions.map(position => service.project.tempoMap.ppqnToSeconds(position))
         }
     }
 
@@ -180,6 +198,56 @@ export namespace AgentBridge {
             })
             return UUID.toString(region.address.uuid)
         }).unwrap("Could not add audio")
+    }
+
+    const addNotes = (service: StudioService, plan: NotePlan): string => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, api} = service.project
+        return editing.modify(() => {
+            const {audioUnitBox, trackBox} = api.createInstrument(InstrumentFactories.Vaporisateur, {name: plan.label})
+            plan.regions.forEach(({position, duration, loopDuration, label, notes}) => {
+                const region = api.createNoteRegion({trackBox, position, duration, loopDuration, name: label})
+                notes.forEach(note => api.createNoteEvent({owner: region, ...note}))
+            })
+            return UUID.toString(audioUnitBox.address.uuid)
+        }).unwrap("Could not add notes")
+    }
+
+    const notes = (service: StudioService, regionUuid: string): ReadonlyArray<NoteInfo> => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const region = service.project.boxGraph.findBox<NoteRegionBox>(UUID.parse(regionUuid)).unwrap("Region not found")
+        return region.events.targetVertex.mapOr(({box}) => asInstanceOf(box, NoteEventCollectionBox).events.pointerHub.incoming()
+            .map(({box: event}) => asInstanceOf(event, NoteEventBox))
+            .map(event => ({
+                position: event.position.getValue(), duration: event.duration.getValue(),
+                pitch: event.pitch.getValue(), velocity: event.velocity.getValue()
+            }))
+            .sort((noteA, noteB) => noteA.position - noteB.position || noteA.pitch - noteB.pitch), [])
+    }
+
+    const setTempo = (service: StudioService, plan: TempoPlan): void => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, boxGraph, timelineBox} = service.project
+        editing.modify(() => {
+            timelineBox.bpm.setValue(plan.bpm)
+            const {tempoTrack} = timelineBox
+            const collection = tempoTrack.events.targetVertex
+                .mapOr(({box}) => asInstanceOf(box, ValueEventCollectionBox), null)
+                ?? ValueEventCollectionBox.create(boxGraph, UUID.generate(), box => tempoTrack.events.refer(box.owners))
+            collection.events.pointerHub.incoming().forEach(({box}) => box.delete())
+            plan.events.forEach(event => {
+                const eventBox = ValueEventBox.create(boxGraph, UUID.generate(), box => {
+                    box.position.setValue(event.position)
+                    box.index.setValue(0)
+                    box.value.setValue(event.bpm)
+                    box.events.refer(collection.events)
+                })
+                InterpolationFieldAdapter.write(eventBox.interpolation, Interpolation.None)
+            })
+            tempoTrack.enabled.setValue(plan.events.length > 0)
+            plan.regions.forEach(({uuid, position}) => boxGraph.findBox<AudioRegionBox>(UUID.parse(uuid))
+                .ifSome(box => box.position.setValue(position)))
+        })
     }
 
     const toBase64 = (bytes: Uint8Array): string => {
