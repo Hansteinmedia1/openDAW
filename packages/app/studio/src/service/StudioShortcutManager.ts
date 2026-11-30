@@ -26,6 +26,7 @@ import {ChordTrackShortcuts, ChordTrackShortcutsFactory} from "@/ui/shortcuts/Ch
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {CreateTrack} from "@/ui/browse/CreateTrackButtons"
 import {ShortcutStorage} from "@/service/ShortcutStorage"
+import {LinkSync} from "@/link/LinkSync"
 
 export namespace StudioShortcutManager {
     export type ShortcutsMap = Record<string, ShortcutDefinitions>
@@ -98,7 +99,7 @@ export namespace StudioShortcutManager {
             gc.register(gs["toggle-playback"].shortcut, () => {
                 const {engine} = service
                 const isPlaying = engine.isPlaying.getValue()
-                if (isPlaying) {engine.stop()} else {engine.play()}
+                if (isPlaying) {engine.stop()} else if (!LinkSync.requestPlay()) {engine.play()}
             }),
             gc.register(gs["stop-playback"].shortcut, () => engine.stop(true)),
             gc.register(gs["start-recording"].shortcut, () => {

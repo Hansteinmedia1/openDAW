@@ -1,3 +1,4 @@
+import {LinkSync} from "@/link/LinkSync"
 import css from "./TransportGroup.sass?inline"
 import {Icon} from "@/ui/components/Icon.tsx"
 import {createElement} from "@opendaw/lib-jsx"
@@ -51,7 +52,7 @@ export const TransportGroup = ({lifecycle, service}: Construct) => {
                 onClick={() => {
                     if (engine.isPlaying.getValue()) {
                         engine.stop()
-                    } else {
+                    } else if (!LinkSync.requestPlay()) {
                         engine.play()
                     }
                 }}><Icon symbol={IconSymbol.Play}/></Button>

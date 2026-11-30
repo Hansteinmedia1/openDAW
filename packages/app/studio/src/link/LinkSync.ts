@@ -174,6 +174,14 @@ export namespace LinkSync {
         listenUnderruns: playReport.underruns, listenBlocks, listenLevel: playReport.level, listenHertz: playReport.hertz
     })
 
+    // With Link on, Play asks the session to start; Basalt then starts with everyone on the next bar.
+    // Returns false when Link is off: the caller starts the engine itself.
+    export const requestPlay = (): boolean => {
+        if (socket?.readyState !== WebSocket.OPEN) {return false}
+        send({type: "play", playing: true})
+        return true
+    }
+
     export const channels = (): ReadonlyArray<Channel> => available
 
     export const listening = (): Nullable<Channel> => wanted
