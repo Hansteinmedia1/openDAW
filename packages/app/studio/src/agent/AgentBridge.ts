@@ -10,6 +10,7 @@ import {
     TrackBox
 } from "@opendaw/studio-boxes"
 import {AudioUnitType} from "@opendaw/studio-enums"
+import {LinkSync} from "@/link/LinkSync"
 import {DeviceBoxUtils, InstrumentFactories, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
@@ -41,6 +42,7 @@ export namespace AgentBridge {
         audio(fileUuid: string, sampleRate: number): Promise<AudioInfo>
         addDrums(plan: DrumPlan): Promise<string>
         addAudio(name: string, wav: string, position: ppqn): Promise<string>
+        link(): LinkSync.Status
     }
 
     export const install = (service: StudioService): void => {
@@ -48,7 +50,8 @@ export namespace AgentBridge {
             describe: () => service.hasProfile ? describe(service) : null,
             audio: (fileUuid, sampleRate) => audio(service, fileUuid, sampleRate),
             addDrums: plan => addDrums(service, plan),
-            addAudio: (name, wav, position) => addAudio(service, name, wav, position)
+            addAudio: (name, wav, position) => addAudio(service, name, wav, position),
+            link: () => LinkSync.status()
         }
     }
 

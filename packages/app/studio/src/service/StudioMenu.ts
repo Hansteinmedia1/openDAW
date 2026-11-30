@@ -104,6 +104,17 @@ export const populateStudioMenu = (service: StudioService) => {
                     }).setTriggerProcedure(() => connectRoom(service)),
                     MenuItem.default({label: "Ableton Link", icon: IconSymbol.Connected, checked: LinkSync.isActive()})
                         .setTriggerProcedure(() => LinkSync.toggle(service)),
+                    MenuItem.default({label: "Link-Kanal mithören", selectable: LinkSync.isActive()})
+                        .setRuntimeChildrenProcedure(parent => {
+                            const current = LinkSync.listening()
+                            parent.addMenuItem(MenuItem.default({label: "Aus", checked: current === null})
+                                .setTriggerProcedure(() => LinkSync.listen(service, null)))
+                            LinkSync.channels().forEach((channel, index) => parent.addMenuItem(MenuItem.default({
+                                label: `${channel.peer} – ${channel.name}`,
+                                separatorBefore: index === 0,
+                                checked: current?.peer === channel.peer && current.name === channel.name
+                            }).setTriggerProcedure(() => LinkSync.listen(service, channel))))
+                        }),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,

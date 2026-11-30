@@ -79,8 +79,11 @@ export const Footer = ({lifecycle, service}: Construct) => {
                         onInit={({value}) => {
                             const update = () => {
                                 const {connected, peers, tempo} = LinkSync.status()
+                                const heard = LinkSync.listening()
                                 value.textContent = !LinkSync.isActive() ? "aus"
-                                    : connected ? `${peers} Teilnehmer · ${tempo.toFixed(1)}` : "sucht..."
+                                    : !connected ? "sucht..."
+                                        : `${peers} Teilnehmer · ${tempo.toFixed(1)}`
+                                        + (heard === null ? "" : ` · hört ${heard.peer} – ${heard.name}`)
                             }
                             lifecycle.own(Runtime.scheduleInterval(update, 500))
                             update()

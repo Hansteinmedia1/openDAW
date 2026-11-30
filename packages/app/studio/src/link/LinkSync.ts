@@ -9,7 +9,14 @@ export namespace LinkSync {
         playing: boolean, peers: number
     }
     type Pong = { type: "pong", id: number, time: number }
-    export type Status = { connected: boolean, peers: number, tempo: number, playing: boolean, offsetMillis: number }
+    type Channels = { type: "channels", list: ReadonlyArray<Channel>, listenPeer: string, listenName: string }
+    export type Channel = { peer: string, name: string }
+    export type Status = {
+        connected: boolean, peers: number, tempo: number, playing: boolean, offsetMillis: number
+        // What is heard of the channel listened to: delay against the session's beat grid, buffer, dropouts
+        listenDelayMillis: number, listenBufferMillis: number, listenUnderruns: number, listenBlocks: number
+        listenLevel: number, listenHertz: number
+    }
 
     const BridgeUrl = "ws://127.0.0.1:17890"
     const MinLeadMillis = 60
@@ -27,6 +34,107 @@ export namespace LinkSync {
     let tapNode: Nullable<AudioWorkletNode> = null
     let tappedSource: Nullable<AudioNode> = null
     let tapModule: Nullable<Promise<void>> = null
+    let available: ReadonlyArray<Channel> = []
+    let wanted: Nullable<Channel> = null
+    let playNode: Nullable<AudioWorkletNode> = null
+    let playModule: Nullable<Promise<void>> = null
+    let playReport = {bufferedMillis: 0, underruns: 0, level: 0, hertz: 0}
+    let lateMillis = 0
+    let listenBlocks = 0
+
+    // Plays a received Link Audio channel: a short buffer evens out the bursts of the network, the read speed
+    // follows the sender's sample rate and is trimmed by up to half a percent so the buffer neither runs dry nor grows
+    const PlayProcessor = `
+        class BasaltLinkPlay extends AudioWorkletProcessor {
+            constructor() {
+                super()
+                this.size = 1 << 17
+                this.left = new Float32Array(this.size)
+                this.right = new Float32Array(this.size)
+                this.write = 0
+                this.read = 0
+                this.fill = 0
+                this.smooth = 0
+                this.sourceRate = sampleRate
+                this.primed = false
+                this.underruns = 0
+                this.sinceReport = 0
+                this.squares = 0
+                this.crossings = 0
+                this.previous = 0
+                this.port.onmessage = event => this.push(event.data)
+            }
+            push({data, rate, channels}) {
+                if (rate !== this.sourceRate) {
+                    this.sourceRate = rate
+                    this.read = this.write
+                    this.fill = 0
+                    this.primed = false
+                }
+                const frames = data.length / channels
+                const mask = this.size - 1
+                for (let frame = 0; frame < frames; frame++) {
+                    this.left[this.write] = data[frame * channels] / 32768
+                    this.right[this.write] = data[frame * channels + (channels > 1 ? 1 : 0)] / 32768
+                    this.write = (this.write + 1) & mask
+                }
+                this.fill += frames
+            }
+            process(inputs, outputs) {
+                const output = outputs[0]
+                const left = output[0]
+                const right = output.length > 1 ? output[1] : output[0]
+                const target = 0.08 * this.sourceRate
+                const mask = this.size - 1
+                if (!this.primed && this.fill >= target) {
+                    this.primed = true
+                    this.smooth = this.fill
+                }
+                if (this.primed && this.fill > target + 0.25 * this.sourceRate) {
+                    const skip = Math.floor(this.fill - target)
+                    this.read = (this.read + skip) & mask
+                    this.fill -= skip
+                    this.smooth = this.fill
+                }
+                if (this.primed) {
+                    this.smooth += (this.fill - this.smooth) * 0.002
+                    const error = (this.smooth - target) / this.sourceRate
+                    const step = this.sourceRate / sampleRate * (1 + Math.max(-0.005, Math.min(0.005, error * 0.05)))
+                    for (let index = 0; index < left.length; index++) {
+                        if (this.fill < 2) {
+                            this.primed = false
+                            this.underruns++
+                            break
+                        }
+                        const whole = Math.floor(this.read)
+                        const fraction = this.read - whole
+                        const next = (whole + 1) & mask
+                        left[index] = this.left[whole] + (this.left[next] - this.left[whole]) * fraction
+                        right[index] = this.right[whole] + (this.right[next] - this.right[whole]) * fraction
+                        this.read += step
+                        if (this.read >= this.size) {this.read -= this.size}
+                        this.fill -= step
+                    }
+                }
+                for (let index = 0; index < left.length; index++) {
+                    this.squares += left[index] * left[index]
+                    if (this.previous < 0 && left[index] >= 0) {this.crossings++}
+                    this.previous = left[index]
+                }
+                this.sinceReport += left.length
+                if (this.sinceReport >= sampleRate / 2) {
+                    this.port.postMessage({
+                        bufferedMillis: this.fill / this.sourceRate * 1000, underruns: this.underruns,
+                        level: Math.sqrt(this.squares / this.sinceReport), hertz: this.crossings * sampleRate / this.sinceReport
+                    })
+                    this.sinceReport = 0
+                    this.squares = 0
+                    this.crossings = 0
+                }
+                return true
+            }
+        }
+        registerProcessor("basalt-link-play", BasaltLinkPlay)`
 
     // Collects the engine output in blocks of 512 frames as interleaved int16 for the Link Audio channel
     const TapProcessor = `
@@ -61,8 +169,21 @@ export namespace LinkSync {
 
     export const status = (): Status => ({
         connected: socket?.readyState === WebSocket.OPEN, peers: last?.peers ?? 0, tempo: last?.tempo ?? 0,
-        playing: last?.playing ?? false, offsetMillis: offsetMicros / 1000
+        playing: last?.playing ?? false, offsetMillis: offsetMicros / 1000,
+        listenDelayMillis: lateMillis + playReport.bufferedMillis, listenBufferMillis: playReport.bufferedMillis,
+        listenUnderruns: playReport.underruns, listenBlocks, listenLevel: playReport.level, listenHertz: playReport.hertz
     })
+
+    export const channels = (): ReadonlyArray<Channel> => available
+
+    export const listening = (): Nullable<Channel> => wanted
+
+    // Plays another participant's Link Audio channel on Basalt's output (null: stop listening)
+    export const listen = (service: StudioService, channel: Nullable<Channel>): void => {
+        wanted = channel
+        send({type: "listen", peer: channel?.peer ?? "", name: channel?.name ?? ""})
+        if (isDefined(channel)) {attachPlayer(service)} else {detachPlayer()}
+    }
 
     export const toggle = (service: StudioService): void => {
         if (isActive()) {disconnect()} else {connect(service)}
@@ -75,6 +196,7 @@ export namespace LinkSync {
     const connect = (service: StudioService): void => {
         const connection = new WebSocket(BridgeUrl)
         socket = connection
+        connection.binaryType = "arraybuffer"
         connection.onopen = () => {
             RuntimeNotifier.notify({message: "Link: mit dem Hilfsprogramm verbunden.", icon: "Info"})
             ping()
@@ -89,8 +211,14 @@ export namespace LinkSync {
             }))
         }
         connection.onmessage = event => {
-            const message: State | Pong = JSON.parse(event.data)
-            if (message.type === "pong") {onPong(message)} else if (message.type === "state") {onState(service, message)}
+            if (event.data instanceof ArrayBuffer) {
+                onAudio(service, event.data)
+                return
+            }
+            const message: State | Pong | Channels = JSON.parse(event.data)
+            if (message.type === "pong") {onPong(message)} else if (message.type === "state") {
+                onState(service, message)
+            } else if (message.type === "channels") {available = message.list}
         }
         connection.onclose = () => {
             const opened = isDefined(last)
@@ -110,6 +238,9 @@ export namespace LinkSync {
         last = null
         announcedPeers = -1
         bestRoundTrip = Number.POSITIVE_INFINITY
+        available = []
+        wanted = null
+        detachPlayer()
         cancelStart()
         lifecycle.terminate()
         if (isDefined(connection)) {
@@ -171,6 +302,53 @@ export namespace LinkSync {
         }
         tapNode = null
         tappedSource = null
+    }
+
+    const attachPlayer = (service: StudioService): void => {
+        if (isDefined(playNode)) {return}
+        const {audioContext} = service
+        if (!isDefined(playModule)) {
+            const url = URL.createObjectURL(new Blob([PlayProcessor], {type: "application/javascript"}))
+            playModule = audioContext.audioWorklet.addModule(url)
+        }
+        playModule.then(() => {
+            if (!isDefined(wanted) || isDefined(playNode)) {return}
+            const node = new AudioWorkletNode(audioContext, "basalt-link-play",
+                {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]})
+            node.port.onmessage = event => playReport = event.data
+            node.connect(audioContext.destination)
+            playNode = node
+        }, () => {playModule = null})
+    }
+
+    const detachPlayer = (): void => {
+        if (isDefined(playNode)) {
+            playNode.disconnect()
+            playNode.port.onmessage = null
+        }
+        playNode = null
+        playReport = {bufferedMillis: 0, underruns: 0, level: 0, hertz: 0}
+        lateMillis = 0
+        listenBlocks = 0
+    }
+
+    // Same layout as the blocks Basalt sends: time to be heard (µs, Link clock), sample rate, frames, channels, int16
+    const onAudio = (service: StudioService, message: ArrayBuffer): void => {
+        if (!isDefined(playNode) || message.byteLength < 16) {return}
+        const view = new DataView(message)
+        const heardAtMicros = view.getFloat64(0, true)
+        const rate = view.getUint32(8, true)
+        const frames = view.getUint16(12, true)
+        const channelCount = view.getUint16(14, true)
+        if (rate < 8000 || channelCount < 1 || channelCount > 2 || message.byteLength < 16 + frames * channelCount * 2) {return}
+        const data = new Int16Array(message.slice(16, 16 + frames * channelCount * 2))
+        playNode.port.postMessage({data, rate, channels: channelCount}, [data.buffer])
+        listenBlocks++
+        if (heardAtMicros > 0) {
+            const {outputLatency, baseLatency} = service.audioContext
+            const late = (linkNowMicros() - heardAtMicros) / 1000 + ((outputLatency ?? 0) + (baseLatency ?? 0)) * 1000
+            lateMillis += (late - lateMillis) * (listenBlocks === 1 ? 1 : 0.02)
+        }
     }
 
     const sendAudio = (audioContext: AudioContext, start: number, data: Int16Array): void => {
