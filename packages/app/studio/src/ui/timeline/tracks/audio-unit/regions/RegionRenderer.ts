@@ -17,6 +17,7 @@ import {Context2d} from "@opendaw/lib-dom"
 import {RegionPaintBucket} from "@/ui/timeline/tracks/audio-unit/regions/RegionPaintBucket"
 import {RegionLabel} from "@/ui/timeline/RegionLabel"
 import {TimelineLabels} from "@/ui/timeline/TimelineLabels"
+import {ChordDiagram} from "@/ui/timeline/tracks/audio-unit/regions/ChordDiagram"
 
 export namespace RegionRenderer {
     let audioRenderStrategy: AudioRenderer.Strategy = AudioRenderer.DefaultStrategy
@@ -96,7 +97,9 @@ export namespace RegionRenderer {
                 }
                 const textX = x0Int + 3 * dpr
                 const textY = 1 + labelHeight / 2
-                const name = Context2d.truncateText(context, TimelineLabels.forRegion(region), maxTextWidth)
+                const label = TimelineLabels.forRegion(region)
+                const chord = ChordDiagram.parse(label)
+                const name = Context2d.truncateText(context, chord?.name ?? label, maxTextWidth)
                 context.fillText(name.text, textX, textY)
                 TimelineLabels.grooveOf(region.box).ifSome(groove => {
                     const space = name.text.length === 0 ? 0 : context.measureText(" ").width
@@ -105,6 +108,16 @@ export namespace RegionRenderer {
                     context.font = `italic ${fontSize}px ${fontFamily}`
                     context.fillText(Context2d.truncateText(context, groove, remaining).text, textX + name.width + space, textY)
                 })
+                if (chord !== null) {
+                    context.save()
+                    context.beginPath()
+                    context.rect(x0Int, labelHeight, xnInt, height - labelHeight)
+                    context.clip()
+                    ChordDiagram.render(context, chord,
+                        {x: x0Int, y: labelHeight, width: xnInt, height: height - labelHeight}, contentColor, dpr)
+                    context.restore()
+                    context.font = `${fontSize}px ${fontFamily}`
+                }
                 if (region.hasCollection) {
                     const loops = Array.from(LoopableRegion.locateLoops({
                         position, complete,
