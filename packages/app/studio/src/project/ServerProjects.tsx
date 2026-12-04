@@ -34,12 +34,13 @@ export namespace ServerProjects {
     export type Space = { id: string, name: string, kind: "own" | "shared", owner: Nullable<string>, members: ReadonlyArray<string> }
     export type Version = { id: string, time: string, user: string, size: number, name: Nullable<string> }
     export type Trashed = { id: string, time: string, user: string, uuid: string, name: Nullable<string> }
-    type Session = { credentials: NextcloudCredentials, spaces: ReadonlyArray<Space> }
+    export type AccessRequest = { id: string, time: string, name: string, email: string, message: string }
+    type Session = { credentials: NextcloudCredentials, spaces: ReadonlyArray<Space>, admin: boolean }
     type Shared = { space: Space, uuid: UUID.Bytes, name: string, project: Project, dirty: boolean, saving: boolean }
 
     const AutosaveDelay = TimeSpan.seconds(45)
     const AssetPollInterval = TimeSpan.seconds(30)
-    // Name and password stay in memory for this tab only
+    // The login page signs in once; its session cookie authenticates every request, so no password is kept here
     let session: Option<Session> = Option.None
     let shared: Nullable<Shared> = null
 
@@ -50,11 +51,9 @@ export namespace ServerProjects {
     export const isSignedIn = (): boolean => session.nonEmpty()
     export const serverUrl = (): Option<string> => session.map(({credentials: {baseUrl}}) => baseUrl.replace(/\/+$/, ""))
     export const request = async <T, >(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
-        const {credentials: {baseUrl, username, appPassword}} = session.unwrap("Not signed in")
-        const bytes = new TextEncoder().encode(`${username}:${appPassword}`)
+        const {credentials: {baseUrl}} = session.unwrap("Not signed in")
         const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/api/${path}`, {
-            method, credentials: "omit",
-            headers: {Authorization: `Basic ${btoa(String.fromCharCode(...bytes))}`},
+            method, credentials: "same-origin", cache: "no-store",
             body: isDefined(body) ? JSON.stringify(body) : undefined
         })
         const value = await response.json().catch(() => ({}))
@@ -69,21 +68,44 @@ export namespace ServerProjects {
 
     // --- Without dialogs (also used by the agent bridge) ---
 
-    export const login = async (credentials: NextcloudCredentials): Promise<ReadonlyArray<Space>> => {
-        const previous = session
-        session = Option.wrap({credentials, spaces: []})
-        const result = await Promises.tryCatch(request<{ spaces: ReadonlyArray<Space> }>("me"))
-        if (result.status === "rejected") {
-            session = previous
-            return panic(String(result.error))
+    const DefaultBaseUrl = `${location.origin}/cloud`
+    // Takes over the session of the login page. False when nobody is signed in.
+    export const resume = async (baseUrl: string = DefaultBaseUrl): Promise<boolean> => {
+        const root = baseUrl.replace(/\/+$/, "")
+        const response = await Promises.tryCatch(fetch(`${root}/api/session`, {credentials: "same-origin", cache: "no-store"})
+            .then(async result => result.ok ? await result.json() as { user?: string, admin?: boolean } : {}))
+        if (response.status === "rejected" || typeof response.value.user !== "string") {
+            session = Option.None
+            return false
         }
-        session = Option.wrap({credentials, spaces: result.value.spaces})
-        return result.value.spaces
+        session = Option.wrap({credentials: {baseUrl: root, username: response.value.user, appPassword: ""}, spaces: [], admin: response.value.admin === true})
+        const result = await Promises.tryCatch(spaces())
+        if (result.status === "rejected") {
+            session = Option.None
+            return false
+        }
+        return true
     }
-    export const logout = (): void => {session = Option.None}
+    // Signs in with name and password (agent bridge); people use the login page
+    export const login = async ({baseUrl, username, appPassword}: NextcloudCredentials): Promise<ReadonlyArray<Space>> => {
+        const root = baseUrl.replace(/\/+$/, "")
+        const response = await fetch(`${root}/api/login`, {
+            method: "POST", credentials: "same-origin", cache: "no-store", body: JSON.stringify({name: username, password: appPassword})
+        })
+        if (!response.ok) {return panic("Name oder Passwort stimmen nicht.")}
+        return await resume(root) ? session.unwrap().spaces : panic("Anmeldung fehlgeschlagen")
+    }
+    export const logout = async (): Promise<void> => {
+        const base = serverUrl().unwrapOrElse(() => DefaultBaseUrl)
+        session = Option.None
+        await Promises.tryCatch(fetch(`${base}/api/logout`, {method: "POST", credentials: "same-origin", cache: "no-store"}))
+    }
+    export const isAdmin = (): boolean => session.mapOr(({admin}) => admin, false)
+    export const accessRequests = (): Promise<ReadonlyArray<AccessRequest>> => request("access-requests")
+    export const settleAccessRequest = (id: string): Promise<void> => request(`access-requests/${encodeURIComponent(id)}`, "DELETE")
     export const spaces = async (): Promise<ReadonlyArray<Space>> => {
         const result = await request<{ spaces: ReadonlyArray<Space> }>("me")
-        session = session.map(({credentials}) => ({credentials, spaces: result.spaces}))
+        session = session.map(({credentials, admin}) => ({credentials, admin, spaces: result.spaces}))
         return result.spaces
     }
     export const createSpace = (name: string, members: ReadonlyArray<string>): Promise<Space> =>
@@ -167,19 +189,16 @@ export namespace ServerProjects {
 
     // --- Dialogs ---
 
+    // There is one login for everything: the login page. Without a session it opens in a new tab, so nothing here is lost.
     export const ensureSession = async (): Promise<boolean> => {
-        if (session.nonEmpty()) {return true}
-        const credentials = await Promises.tryCatch(NextcloudDialogs.showCredentialsDialog("Am Server anmelden"))
-        if (credentials.status === "rejected") {return false}
-        const notifier = RuntimeNotifier.progress({headline: "Server-Projekte", message: "Verbinde..."})
-        const result = await Promises.tryCatch(login(credentials.value))
-        notifier.terminate()
-        if (result.status === "rejected") {
-            console.warn(result.error)
-            RuntimeNotifier.notify({message: "Anmeldung fehlgeschlagen. Name und Passwort prüfen.", icon: "Warning"})
-            return false
-        }
-        return true
+        if (session.nonEmpty() || await resume()) {return true}
+        const approved = await Dialogs.approve({
+            headline: "Anmeldung nötig",
+            message: "Du bist nicht (mehr) angemeldet. Die Login-Seite öffnet sich in einem neuen Tab; danach hier noch einmal versuchen. Dein Projekt bleibt offen.",
+            approveText: "Login-Seite öffnen", cancelText: "Abbrechen", reverse: true
+        })
+        if (approved) {window.open("/login", "_blank")}
+        return false
     }
     const when = (time: string): string => {
         const date = new Date(time)
@@ -347,9 +366,11 @@ export namespace ServerProjects {
             <Dialog headline={`Server-Projekte · angemeldet als ${username}`} icon={IconSymbol.Nextcloud} cancelable={true} growWidth={true}
                     buttons={[
                         {
-                            text: "Abmelden", onClick: handler => {
-                                logout()
+                            text: "Abmelden", onClick: async handler => {
                                 handler.close()
+                                if (!await service.projectProfileService.approveLosingChanges()) {return}
+                                await logout()
+                                location.assign("/login")
                             }
                         },
                         {text: "Schließen", onClick: handler => handler.close()}
@@ -374,6 +395,7 @@ export namespace ServerProjects {
                             if (entry.isEmpty()) {return}
                             await quiet(() => restoreTrash(current.id, entry.unwrap().id))
                         }))}
+                        {isAdmin() ? button("Zugangsanfragen...", () => aside(() => showRequests())) : false}
                     </div>
                     {note}
                     {rows}
@@ -433,6 +455,40 @@ export namespace ServerProjects {
         Surface.get().flyout.appendChild(dialog)
         dialog.showModal()
         return promise
+    }
+
+    const showRequests = async (): Promise<void> => {
+        const list = await quiet(() => accessRequests())
+        if (list.isEmpty()) {return}
+        const {resolve, promise} = Promise.withResolvers<Option<AccessRequest>>()
+        const dialog: HTMLDialogElement = (
+            <Dialog headline="Zugangsanfragen" icon={IconSymbol.Nextcloud} cancelable={true} growWidth={true} onCancel={() => resolve(Option.None)}
+                    buttons={[{text: "Schließen", onClick: handler => {resolve(Option.None); handler.close()}}]}>
+                <div className={className} style={{padding: "1em 0"}}>
+                    <div className="note">Anfragen von der Login-Seite. Einen Zugang legst du auf dem Server mit „daw-user add name“ an und schickst die Daten selbst zu; „Erledigt“ nimmt die Anfrage aus der Liste.</div>
+                    <div className="rows">
+                        {list.unwrap().length === 0
+                            ? <div className="empty">Keine offenen Anfragen.</div>
+                            : list.unwrap().flatMap(entry => [
+                                <div className="name" title={entry.message}>{`${entry.name} · ${entry.email}${entry.message.length > 0 ? ` · ${entry.message}` : ""}`}</div>,
+                                <div className="time">{when(entry.time)}</div>,
+                                <div className="actions">
+                                    {button("Erledigt", () => {
+                                        resolve(Option.wrap(entry))
+                                        dialog.close()
+                                    })}
+                                </div>
+                            ])}
+                    </div>
+                </div>
+            </Dialog>
+        )
+        Surface.get().flyout.appendChild(dialog)
+        dialog.showModal()
+        const settled = await promise
+        if (settled.isEmpty()) {return}
+        await quiet(() => settleAccessRequest(settled.unwrap().id))
+        return showRequests()
     }
 
     const showTrash = async (space: Space): Promise<Option<Trashed>> => {

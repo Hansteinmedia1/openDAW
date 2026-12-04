@@ -38,7 +38,7 @@ export namespace WatchPulse {
         let best = Number.POSITIVE_INFINITY
         for (let attempt = 0; attempt < 5; attempt++) {
             const sent = performance.now()
-            const result = await Promises.tryCatch(fetch(`${base}/api/pulse/time`, {credentials: "omit", cache: "no-store"})
+            const result = await Promises.tryCatch(fetch(`${base}/api/pulse/time`, {credentials: "same-origin", cache: "no-store"})
                 .then(response => response.json() as Promise<{ now: number }>))
             const received = performance.now()
             if (result.status === "rejected" || received - sent >= best) {continue}
