@@ -47,7 +47,9 @@ export namespace ServerProjects {
     export const sharedProject = (): Option<{ space: string, uuid: string, name: string }> => Option.wrap(shared)
         .map(({space, uuid, name}) => ({space: space.id, uuid: UUID.toString(uuid), name}))
 
-    const request = async <T, >(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
+    export const isSignedIn = (): boolean => session.nonEmpty()
+    export const serverUrl = (): Option<string> => session.map(({credentials: {baseUrl}}) => baseUrl.replace(/\/+$/, ""))
+    export const request = async <T, >(path: string, method: "GET" | "POST" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
         const {credentials: {baseUrl, username, appPassword}} = session.unwrap("Not signed in")
         const bytes = new TextEncoder().encode(`${username}:${appPassword}`)
         const response = await fetch(`${baseUrl.replace(/\/+$/, "")}/api/${path}`, {
@@ -165,7 +167,7 @@ export namespace ServerProjects {
 
     // --- Dialogs ---
 
-    const ensureSession = async (): Promise<boolean> => {
+    export const ensureSession = async (): Promise<boolean> => {
         if (session.nonEmpty()) {return true}
         const credentials = await Promises.tryCatch(NextcloudDialogs.showCredentialsDialog("Am Server anmelden"))
         if (credentials.status === "rejected") {return false}

@@ -11,6 +11,7 @@ import {createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
 import {NeuralDemux} from "@/service/NeuralDemux.tsx"
 import {ServerProjects} from "@/project/ServerProjects"
+import {WatchPulse} from "@/pulse/WatchPulse"
 import {LinkSync} from "@/link/LinkSync"
 import {openManual} from "@/ui/manuals"
 
@@ -115,6 +116,12 @@ export const populateStudioMenu = (service: StudioService) => {
                                 checked: current?.peer === channel.peer && current.name === channel.name
                             }).setTriggerProcedure(() => LinkSync.listen(service, channel))))
                         }),
+                    MenuItem.default({label: "Uhr", checked: WatchPulse.isActive()})
+                        .setRuntimeChildrenProcedure(parent => parent.addMenuItem(
+                            MenuItem.default({label: "Puls senden", checked: WatchPulse.isActive()})
+                                .setTriggerProcedure(() => WatchPulse.toggle(service)),
+                            MenuItem.default({label: "Uhr koppeln..."})
+                                .setTriggerProcedure(() => WatchPulse.pair(service)))),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,

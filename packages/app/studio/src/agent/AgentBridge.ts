@@ -17,6 +17,7 @@ import {
 import {AudioUnitType} from "@opendaw/studio-enums"
 import {LinkSync} from "@/link/LinkSync"
 import {ServerProjects} from "@/project/ServerProjects"
+import {WatchPulse} from "@/pulse/WatchPulse"
 import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
@@ -82,6 +83,14 @@ export namespace AgentBridge {
             copy(from: string, uuid: string, to: string, name?: string): Promise<{ uuid: string, name: string }>
             current(): Nullable<{ space: string, uuid: string, name: string }>
         }
+        // The beat grid reported to the server for a paired watch, and the transport it is derived from
+        pulse: {
+            start(): Promise<boolean>
+            stop(): void
+            status(): WatchPulse.Status
+            play(playing: boolean): void
+            transport(): { position: ppqn, bpm: number, playing: boolean, time: number }
+        }
         notes(regionUuid: string): ReadonlyArray<NoteInfo>
         setTempo(plan: TempoPlan): void
         toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
@@ -111,6 +120,16 @@ export namespace AgentBridge {
                 save: () => ServerProjects.saveShared(service),
                 copy: (from, uuid, to, name) => ServerProjects.copy(from, uuid, to, name),
                 current: () => ServerProjects.sharedProject().unwrapOrNull()
+            },
+            pulse: {
+                start: () => WatchPulse.start(service),
+                stop: () => WatchPulse.stop(),
+                status: () => WatchPulse.status(),
+                play: playing => {if (playing) {service.engine.play()} else {service.engine.stop(true)}},
+                transport: () => ({
+                    position: service.engine.position.getValue(), bpm: service.engine.bpm.getValue(),
+                    playing: service.engine.isPlaying.getValue(), time: performance.timeOrigin + performance.now()
+                })
             },
             notes: regionUuid => notes(service, regionUuid),
             setTempo: plan => setTempo(service, plan),

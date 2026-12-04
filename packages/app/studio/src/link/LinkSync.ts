@@ -174,6 +174,13 @@ export namespace LinkSync {
         listenUnderruns: playReport.underruns, listenBlocks, listenLevel: playReport.level, listenHertz: playReport.hertz
     })
 
+    // The session's beat grid in this browser's time: beat 0 was at `origin` (performance.now milliseconds)
+    export const grid = (): Nullable<{ tempo: number, quantum: number, origin: number }> => {
+        if (socket?.readyState !== WebSocket.OPEN || !isDefined(last) || last.tempo <= 0) {return null}
+        const {tempo, quantum, beat, time} = last
+        return {tempo, quantum, origin: (time - offsetMicros) / 1000 - beat * 60000 / tempo}
+    }
+
     // With Link on, Play asks the session to start; Basalt then starts with everyone on the next bar.
     // Returns false when Link is off: the caller starts the engine itself.
     export const requestPlay = (): boolean => {
