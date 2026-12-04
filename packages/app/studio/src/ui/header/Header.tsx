@@ -40,6 +40,7 @@ const ScreenShortcutKeys: Record<Workspace.ScreenKeys, keyof typeof GlobalShortc
     "piano": "workspace-screen-piano",
     "project": "workspace-screen-project",
     "shadertoy": "workspace-screen-shadertoy",
+    "lines": "workspace-screen-default",
     "code": "workspace-screen-default",
     "tap": "workspace-screen-tap"
 }

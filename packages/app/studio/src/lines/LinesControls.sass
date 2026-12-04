@@ -1,0 +1,115 @@
+@use "@/colors"
+
+component
+  flex: 1
+  min-height: 0
+  overflow-y: auto
+  padding: 1em 1.25em 2em
+  display: flex
+  flex-direction: column
+  row-gap: 0.75em
+  font-size: 14px
+  @include colors.panel-background
+
+  h2
+    margin: 1em 0 0
+    font-size: 13px
+    font-weight: 600
+    color: var(--color-cream)
+
+    &.hidden
+      display: none
+
+  p.note
+    margin: 0
+    font-size: 13px
+    line-height: 1.4
+    color: var(--color-gray)
+
+  div.row
+    display: flex
+    flex-wrap: wrap
+    align-items: center
+    gap: 0.5em
+
+    > span
+      min-width: 5em
+
+  select, button
+    font: inherit
+    font-size: 13px
+    color: inherit
+    padding: 0.3em 0.7em
+    background: rgba(255, 255, 255, 0.06)
+    border: 1px solid rgba(255, 255, 255, 0.15)
+    border-radius: 4px
+
+  select
+    flex: 1 1 8em
+    min-width: 0
+
+  button
+    cursor: pointer
+    white-space: nowrap
+
+    &:hover
+      background: rgba(255, 255, 255, 0.14)
+
+  div.colours
+    display: flex
+    flex-wrap: wrap
+    gap: 0.5em
+
+    input[type=color]
+      width: 2.4em
+      height: 1.8em
+      padding: 0
+      border: 1px solid rgba(255, 255, 255, 0.15)
+      border-radius: 4px
+      background: none
+
+  div.params
+    display: grid
+    grid-template-columns: minmax(0, 1fr) 3.5em auto
+    column-gap: 0.75em
+    row-gap: 0.15em
+    align-items: center
+
+    &.hidden
+      display: none
+
+    label
+      grid-column: 1
+      font-size: 13px
+      overflow: hidden
+      text-overflow: ellipsis
+      white-space: nowrap
+
+    output
+      grid-column: 2
+      text-align: right
+      font-size: 13px
+      color: var(--color-gray)
+
+    button.midi
+      grid-column: 3
+      grid-row: span 2
+      font-size: 11px
+      padding: 0.2em 0.5em
+      min-width: 5.5em
+
+      &.mapped
+        border-color: var(--color-blue)
+        color: var(--color-blue)
+
+      &.learning
+        border-color: var(--color-orange)
+        color: var(--color-orange)
+
+    input[type=range]
+      grid-column: 1 / span 2
+      width: 100%
+      margin: 0 0 0.5em
+
+    .hidden
+      display: none

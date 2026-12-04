@@ -122,6 +122,8 @@ export const populateStudioMenu = (service: StudioService) => {
                                 .setTriggerProcedure(() => WatchPulse.toggle(service)),
                             MenuItem.default({label: "Uhr koppeln..."})
                                 .setTriggerProcedure(() => WatchPulse.pair(service)))),
+                    MenuItem.default({label: "Lines (Bild zur Musik)", icon: IconSymbol.Shadertoy, selectable: service.hasProfile})
+                        .setTriggerProcedure(() => service.switchScreen("lines")),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,

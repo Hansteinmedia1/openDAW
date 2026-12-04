@@ -245,6 +245,33 @@ export const DefaultWorkspace = Object.freeze({
             constrains: {type: "flex", minSize: 0, flex: 1}
         }
     },
+    "lines": {
+        name: "Lines",
+        icon: IconSymbol.Shadertoy,
+        hidden: true,
+        content: {
+            type: "layout",
+            orientation: "horizontal",
+            contents: [
+                PanelState.create({
+                    type: "panel",
+                    name: "Lines",
+                    icon: IconSymbol.Shadertoy,
+                    panelType: PanelType.LinesPreview,
+                    constrains: {type: "flex", minSize: 320, flex: 1}
+                }),
+                PanelState.create({
+                    type: "panel",
+                    name: "Look",
+                    icon: IconSymbol.Generator,
+                    panelType: PanelType.LinesControls,
+                    constrains: {type: "flex", minSize: 360, maxSize: 460, flex: 1},
+                    notPopoutable: true
+                })
+            ],
+            constrains: {type: "flex", minSize: 0, flex: 1}
+        }
+    },
     "code": {
         name: "Code",
         icon: IconSymbol.Code,

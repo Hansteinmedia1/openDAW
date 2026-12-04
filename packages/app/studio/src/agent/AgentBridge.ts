@@ -18,7 +18,8 @@ import {AudioUnitType} from "@opendaw/studio-enums"
 import {LinkSync} from "@/link/LinkSync"
 import {ServerProjects} from "@/project/ServerProjects"
 import {WatchPulse} from "@/pulse/WatchPulse"
-import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, TrackType} from "@opendaw/studio-adapters"
+import {Lines} from "@/lines/Lines"
+import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, MetaData, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 
@@ -91,6 +92,20 @@ export namespace AgentBridge {
             play(playing: boolean): void
             transport(): { position: ppqn, bpm: number, playing: boolean, time: number }
         }
+        // Lines, the audio-reactive picture: show it, read what it draws, set its look, move a MIDI controller
+        lines: {
+            show(): void
+            status(): Lines.Status
+            settings(): Lines.Settings
+            current(): Lines.Settings
+            stored(): unknown
+            setMode(mode: string): void
+            setParam(key: string, value: number): void
+            applyLook(name: string): void
+            addTrack(): void
+            learn(key: Nullable<string>): void
+            controller(channel: number, controller: number, value: number): void
+        }
         notes(regionUuid: string): ReadonlyArray<NoteInfo>
         setTempo(plan: TempoPlan): void
         toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
@@ -130,6 +145,19 @@ export namespace AgentBridge {
                     position: service.engine.position.getValue(), bpm: service.engine.bpm.getValue(),
                     playing: service.engine.isPlaying.getValue(), time: performance.timeOrigin + performance.now()
                 })
+            },
+            lines: {
+                show: () => service.switchScreen("lines"),
+                status: () => Lines.getStatus(),
+                settings: () => Lines.settings(),
+                current: () => Lines.current(),
+                stored: () => MetaData.read(service.project.rootBox, Lines.Origin),
+                setMode: mode => Lines.setMode(mode),
+                setParam: (key, value) => Lines.setParam(key, value),
+                applyLook: name => Lines.applyLook(name),
+                addTrack: () => Lines.addTrack(service),
+                learn: key => Lines.learn(key),
+                controller: (channel, controller, value) => Lines.controller(channel, controller, value)
             },
             notes: regionUuid => notes(service, regionUuid),
             setTempo: plan => setTempo(service, plan),
