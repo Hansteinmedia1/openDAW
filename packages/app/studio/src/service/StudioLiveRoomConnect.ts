@@ -1,9 +1,9 @@
 import {Errors, isDefined, Option, Optional, panic, Progress, RuntimeNotifier, Terminator, TimeSpan, UUID} from "@opendaw/lib-std"
 import {Promises, Wait} from "@opendaw/lib-runtime"
-import {SampleStorage, SoundfontStorage, WclapStorage, Workers, YService} from "@opendaw/studio-core"
+import {Project, SampleStorage, SoundfontStorage, WclapStorage, Workers, YService} from "@opendaw/studio-core"
 import {P2PSession, type SignalingSocket} from "@opendaw/studio-p2p"
 import {StudioService} from "@/service/StudioService"
-import {showConnectRoomDialog} from "@/service/StudioLiveRoomDialog.tsx"
+import {RoomDialogResult, showConnectRoomDialog} from "@/service/StudioLiveRoomDialog.tsx"
 import {RoomAwareness, writeIdentity} from "@/service/RoomAwareness"
 import {newRoomSessionId, reportRoomResult, RoomResultStatus, startRoomDurationHeartbeat} from "@/service/RoomStatsReporter"
 import {ChatService} from "@/chat/ChatService"
@@ -42,7 +42,23 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     }
     const result = await showConnectRoomDialog(prefillRoomName).catch(() => null)
     if (result === null) {return}
-    const {roomName, userName, userColor} = result
+    await enterRoom(service, result)
+}
+
+export type EnterRoomOptions = {
+    // The project a still empty room starts with (default: the project that is open)
+    source?: Option<Project>
+    // Join a room that already has content without asking (the caller has made sure nothing is lost)
+    silent?: boolean
+    // Shown as the project name instead of the room name
+    displayName?: string
+}
+
+// Joins the room and makes its project the open one. Resolves with that project, or None if it failed.
+export const enterRoom = async (service: StudioService,
+                                {roomName, userName, userColor}: RoomDialogResult,
+                                options: EnterRoomOptions = {}): Promise<Option<Project>> => {
+    let joined: Option<Project> = Option.None
     writeIdentity(userName, userColor)
     const progressDialog = RuntimeNotifier.progress({
         headline: "Connecting to Room...",
@@ -53,7 +69,8 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
     const sourceCover = sourceProfile.flatMap(profile => profile.cover)
     const sourceCoverId = sourceProfile.mapOr(profile => profile.coverId, "")
     const {status, value: roomResult, error} = await Promises.tryCatch(
-        YService.getOrCreateRoom(sourceProfile.map(profile => profile.project), service, roomName, LiveServerUrl))
+        YService.getOrCreateRoom(options.source ?? sourceProfile.map(profile => profile.project), service, roomName,
+            LiveServerUrl, options.silent === true))
     if (status === "resolved") {
         reportRoomResult(sessionId, "success")
         const heartbeat = startRoomDurationHeartbeat(sessionId)
@@ -124,8 +141,10 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
             label.setTitle("Room Users")
             update()
         })
-        service.projectProfileService.setProject(project, roomName)
+        service.projectProfileService.setProject(project, options.displayName ?? roomName)
+        joined = Option.wrap(project)
         service.projectProfileService.getValue().ifSome(profile => {
+            if (isDefined(options.displayName)) {profile.updateMetaData("name", options.displayName)}
             // Creator: the room project is a copy of the source, so the same cover-id already has its bytes locally.
             if (profile.coverId !== "" && profile.coverId === sourceCoverId) {
                 sourceCover.ifSome(cover => profile.setFetchedCover(cover))
@@ -167,4 +186,5 @@ export const connectRoom = async (service: StudioService, prefillRoomName?: Opti
         RuntimeNotifier.notify({message: "Could not connect to room.", icon: "Warning"})
     }
     progressDialog.terminate()
+    return joined
 }

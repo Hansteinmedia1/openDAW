@@ -16,6 +16,7 @@ import {
 } from "@opendaw/studio-boxes"
 import {AudioUnitType} from "@opendaw/studio-enums"
 import {LinkSync} from "@/link/LinkSync"
+import {ServerProjects} from "@/project/ServerProjects"
 import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
@@ -70,6 +71,17 @@ export namespace AgentBridge {
         link(): LinkSync.Status
         addNotes(plan: NotePlan): string
         importSoundfont(data: ArrayBuffer): Promise<{ uuid: string, name: string }>
+        // Server projects: sign in, list areas and projects, open a shared project in its stored room, write it back
+        server: {
+            login(user: string, password: string, baseUrl?: string): Promise<ReadonlyArray<ServerProjects.Space>>
+            projects(space: string): Promise<ReadonlyArray<{ uuid: string, name: string, modified: string }>>
+            createSpace(name: string, members: ReadonlyArray<string>): Promise<ServerProjects.Space>
+            upload(space: string): Promise<number>
+            openShared(space: string, uuid: string): Promise<void>
+            save(): Promise<number>
+            copy(from: string, uuid: string, to: string, name?: string): Promise<{ uuid: string, name: string }>
+            current(): Nullable<{ space: string, uuid: string, name: string }>
+        }
         notes(regionUuid: string): ReadonlyArray<NoteInfo>
         setTempo(plan: TempoPlan): void
         toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
@@ -85,6 +97,21 @@ export namespace AgentBridge {
             addNotes: plan => addNotes(service, plan),
             importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
                 .then(({uuid, name}) => ({uuid, name})),
+            server: {
+                login: (user, password, baseUrl = `${location.origin}/cloud`) =>
+                    ServerProjects.login({baseUrl, username: user, appPassword: password}),
+                projects: async space => (await ServerProjects.projects(space)).map(({uuid, entry}) =>
+                    ({uuid: UUID.toString(uuid), name: entry.meta.name, modified: entry.meta.modified})),
+                createSpace: (name, members) => ServerProjects.createSpace(name, members).then(async space => {
+                    await ServerProjects.spaces()
+                    return space
+                }),
+                upload: space => ServerProjects.upload(service, space),
+                openShared: async (space, uuid) => {await ServerProjects.openShared(service, space, UUID.parse(uuid))},
+                save: () => ServerProjects.saveShared(service),
+                copy: (from, uuid, to, name) => ServerProjects.copy(from, uuid, to, name),
+                current: () => ServerProjects.sharedProject().unwrapOrNull()
+            },
             notes: regionUuid => notes(service, regionUuid),
             setTempo: plan => setTempo(service, plan),
             toSeconds: positions => positions.map(position => service.project.tempoMap.ppqnToSeconds(position))

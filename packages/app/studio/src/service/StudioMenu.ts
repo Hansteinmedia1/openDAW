@@ -10,7 +10,7 @@ import {VideoRenderer} from "@/video/VideoRenderer"
 import {createDebugMenu} from "@/service/DebugMenu"
 import {connectRoom} from "@/service/StudioLiveRoomConnect"
 import {NeuralDemux} from "@/service/NeuralDemux.tsx"
-import {NextcloudDialogs} from "@/project/NextcloudDialogs"
+import {ServerProjects} from "@/project/ServerProjects"
 import {LinkSync} from "@/link/LinkSync"
 import {openManual} from "@/ui/manuals"
 
@@ -148,9 +148,9 @@ export const populateStudioMenu = (service: StudioService) => {
                     }).setRuntimeChildrenProcedure(parent => {
                         parent.addMenuItem(
                             MenuItem.default({label: "Öffnen..."})
-                                .setTriggerProcedure(() => NextcloudDialogs.browse(service)),
+                                .setTriggerProcedure(() => ServerProjects.browse(service)),
                             MenuItem.default({label: "Hochladen...", selectable: service.hasProfile})
-                                .setTriggerProcedure(() => NextcloudDialogs.save(service)),
+                                .setTriggerProcedure(() => ServerProjects.save(service)),
                             MenuItem.default({label: "Help", icon: IconSymbol.Help, separatorBefore: true})
                                 .setTriggerProcedure(() => openManual("/manuals/nextcloud"))
                         )

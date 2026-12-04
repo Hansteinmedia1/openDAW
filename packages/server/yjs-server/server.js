@@ -5,7 +5,8 @@ import https from "https"
 import http from "http"
 import fs from "fs"
 import * as number from "lib0/number"
-import {setupWSConnection, ROOM_CLEANUP_DELAY_MS} from "./utils.js"
+import {setupWSConnection, setPersistence, ROOM_CLEANUP_DELAY_MS} from "./utils.js"
+import {createPersistence} from "./persistence.js"
 import * as map from 'lib0/map'
 
 const host = process.env.HOST || "0.0.0.0"
@@ -21,6 +22,12 @@ const certConfig = behindProxy ? {} : isDev ? {
 } : {
     key: fs.readFileSync("/etc/letsencrypt/live/live.opendaw.studio/privkey.pem"),
     cert: fs.readFileSync("/etc/letsencrypt/live/live.opendaw.studio/fullchain.pem"),
+}
+
+// YPERSISTENCE=<folder>: rooms whose name starts with YPERSISTENCE_PREFIX are kept on disk
+if (process.env.YPERSISTENCE) {
+    setPersistence(createPersistence(process.env.YPERSISTENCE, process.env.YPERSISTENCE_PREFIX || "basalt-"))
+    console.log(`Rooms are stored in ${process.env.YPERSISTENCE}`)
 }
 
 const corsAllowedOrigins = [

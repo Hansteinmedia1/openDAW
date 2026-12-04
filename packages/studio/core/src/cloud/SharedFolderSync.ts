@@ -107,8 +107,29 @@ export namespace SharedFolderSync {
         advance()
     }
 
+    // Only these four fields of a profile are used, so a room project can be stored under the identity of the
+    // shared project it belongs to
+    export type Saveable = Pick<ProjectProfile, "uuid" | "project" | "meta" | "cover">
+
+    // Downloads the samples and soundfonts of a project that are neither in local storage nor loaded yet.
+    // Used in a stored room: files added while this participant was away come from the server, not from a peer.
+    export const fetchMissingAssets = async (cloudHandler: CloudHandler, project: Project): Promise<number> => {
+        let fetched = 0
+        for (const box of project.boxGraph.boxes()) {
+            const assetUUID = box.address.uuid
+            if (box instanceof AudioFileBox) {
+                const result = await Promises.tryCatch(downloadSampleIfAbsent(cloudHandler, assetUUID))
+                if (result.status === "resolved" && result.value) {project.sampleManager.invalidate(assetUUID); fetched++}
+            } else if (box instanceof SoundfontFileBox) {
+                const result = await Promises.tryCatch(downloadSoundfontIfAbsent(cloudHandler, assetUUID))
+                if (result.status === "resolved" && result.value) {project.soundfontManager.invalidate(assetUUID); fetched++}
+            }
+        }
+        return fetched
+    }
+
     export const saveProject = async (cloudHandler: CloudHandler,
-                                      {uuid, project, meta, cover}: ProjectProfile,
+                                      {uuid, project, meta, cover}: Saveable,
                                       onProgress: Procedure<SyncProgress>,
                                       signal?: AbortSignal): Promise<number> => {
         const checkAbort = () => {if (isDefined(signal) && signal.aborted) {throw Errors.AbortError}}

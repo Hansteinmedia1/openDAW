@@ -21,7 +21,8 @@ export namespace YService {
     export const getOrCreateRoom = async (optProject: Option<Project>,
                                           env: ProjectEnv,
                                           roomName: string,
-                                          roomServerUrl: string = serverUrl): Promise<RoomResult> => {
+                                          roomServerUrl: string = serverUrl,
+                                          joinSilently: boolean = false): Promise<RoomResult> => {
         if (roomName === "signaling") {return panic("Invalid room name: signaling")}
         const doc = new Y.Doc()
         const provider: WebsocketProvider = new WebsocketProvider(roomServerUrl, roomName, doc)
@@ -50,7 +51,7 @@ export namespace YService {
             project.attachLiveSync(sync)
             return {project, provider}
         } else {
-            if (optProject.nonEmpty()) {
+            if (optProject.nonEmpty() && !joinSilently) {
                 const hasChanges = optProject.mapOr(({editing}) => editing.hasUnsavedChanges(), false)
                 const approved = await RuntimeNotifier.approve({
                     headline: "Room Already Exists",
