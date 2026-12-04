@@ -1,4 +1,5 @@
-import {asInstanceOf, byte, int, isInstanceOf, Nullable, panic, UUID} from "@opendaw/lib-std"
+import {asInstanceOf, byte, int, isDefined, isInstanceOf, Nullable, panic, UUID} from "@opendaw/lib-std"
+import {Box} from "@opendaw/lib-box"
 import {Interpolation, ppqn, PPQN, TimeBase} from "@opendaw/lib-dsp"
 import {
     AudioFileBox,
@@ -8,6 +9,7 @@ import {
     NoteEventBox,
     NoteEventCollectionBox,
     NoteRegionBox,
+    SoundfontFileBox,
     TrackBox,
     ValueEventBox,
     ValueEventCollectionBox
@@ -15,7 +17,7 @@ import {
 import {AudioUnitType} from "@opendaw/studio-enums"
 import {LinkSync} from "@/link/LinkSync"
 import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, TrackType} from "@opendaw/studio-adapters"
-import {AudioContentFactory} from "@opendaw/studio-core"
+import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 
 // Lets an automated participant (a headless browser in a live room) read the open project and add content to it
@@ -39,9 +41,22 @@ export namespace AgentBridge {
     export type DrumRegion = {
         position: ppqn, duration: ppqn, loopDuration: ppqn, label: string, notes: ReadonlyArray<NoteInfo>
     }
-    export type DrumPlan = { label: string, samples: ReadonlyArray<DrumSample>, regions: ReadonlyArray<DrumRegion> }
-    // A synthesizer track with note regions (bass line, chords)
-    export type NotePlan = { label: string, regions: ReadonlyArray<DrumRegion> }
+    // Field values of a device by name, nested ones by path: {"cutoff": 900, "oscillators.1.volume": -6}
+    export type DeviceValues = Readonly<Record<string, number | string | boolean>>
+    export type EffectPlan = { type: EffectFactories.AudioEffectKeys, label?: string, values?: DeviceValues }
+    // How a new track sounds: a soundfont preset instead of the synthesizer, values of the instrument,
+    // audio effects in order, and the channel volume in decibels
+    export type SoundPlan = {
+        soundfont?: { uuid: string, name: string, preset: int }
+        values?: DeviceValues
+        effects?: ReadonlyArray<EffectPlan>
+        volume?: number
+    }
+    export type DrumPlan = {
+        label: string, samples: ReadonlyArray<DrumSample>, regions: ReadonlyArray<DrumRegion>, sound?: SoundPlan
+    }
+    // A synthesizer or soundfont track with note regions (bass line, chords)
+    export type NotePlan = { label: string, regions: ReadonlyArray<DrumRegion>, sound?: SoundPlan }
     // New tempo for the project: a fixed value, optionally followed by tempo changes, and audio regions to move
     export type TempoPlan = {
         bpm: number, events: ReadonlyArray<{ position: ppqn, bpm: number }>
@@ -54,6 +69,7 @@ export namespace AgentBridge {
         addAudio(name: string, wav: string, position: ppqn): Promise<string>
         link(): LinkSync.Status
         addNotes(plan: NotePlan): string
+        importSoundfont(data: ArrayBuffer): Promise<{ uuid: string, name: string }>
         notes(regionUuid: string): ReadonlyArray<NoteInfo>
         setTempo(plan: TempoPlan): void
         toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
@@ -67,6 +83,8 @@ export namespace AgentBridge {
             addAudio: (name, wav, position) => addAudio(service, name, wav, position),
             link: () => LinkSync.status(),
             addNotes: plan => addNotes(service, plan),
+            importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
+                .then(({uuid, name}) => ({uuid, name})),
             notes: regionUuid => notes(service, regionUuid),
             setTempo: plan => setTempo(service, plan),
             toSeconds: positions => positions.map(position => service.project.tempoMap.ppqnToSeconds(position))
@@ -170,6 +188,7 @@ export namespace AgentBridge {
         return editing.modify(() => {
             const {audioUnitBox, trackBox} = api.createInstrument(InstrumentFactories.Playfield,
                 {name: plan.label, attachment})
+            applySound(service, audioUnitBox, null, plan.sound)
             plan.regions.forEach(({position, duration, loopDuration, label, notes}) => {
                 const region = api.createNoteRegion({trackBox, position, duration, loopDuration, name: label})
                 notes.forEach(note => api.createNoteEvent({owner: region, ...note}))
@@ -202,15 +221,49 @@ export namespace AgentBridge {
 
     const addNotes = (service: StudioService, plan: NotePlan): string => {
         if (!service.hasProfile) {return panic("No project is open")}
-        const {editing, api} = service.project
+        const {editing, api, boxGraph} = service.project
         return editing.modify(() => {
-            const {audioUnitBox, trackBox} = api.createInstrument(InstrumentFactories.Vaporisateur, {name: plan.label})
+            const soundfont = plan.sound?.soundfont
+            const {audioUnitBox, trackBox, instrumentBox} = isDefined(soundfont)
+                ? api.createInstrument(InstrumentFactories.Soundfont, {
+                    name: plan.label,
+                    attachment: boxGraph.findBox<SoundfontFileBox>(UUID.parse(soundfont.uuid))
+                        .unwrapOrElse(() => SoundfontFileBox.create(boxGraph, UUID.parse(soundfont.uuid),
+                            box => box.fileName.setValue(soundfont.name)))
+                })
+                : api.createInstrument(InstrumentFactories.Vaporisateur, {name: plan.label})
+            if (isDefined(soundfont)) {setValues(instrumentBox, {presetIndex: soundfont.preset})}
+            applySound(service, audioUnitBox, instrumentBox, plan.sound)
             plan.regions.forEach(({position, duration, loopDuration, label, notes}) => {
                 const region = api.createNoteRegion({trackBox, position, duration, loopDuration, name: label})
                 notes.forEach(note => api.createNoteEvent({owner: region, ...note}))
             })
             return UUID.toString(audioUnitBox.address.uuid)
         }).unwrap("Could not add notes")
+    }
+
+    // Sets fields of a box by name. A path walks into nested objects and arrays: "oscillators.1.volume"
+    const setValues = (box: Box, values: DeviceValues): void => {
+        Object.entries(values).forEach(([path, value]) => {
+            const field = path.split(".").reduce((current: any, segment: string) => {
+                const next = /^\d+$/.test(segment) ? current.getField(Number(segment)) : current[segment]
+                return isDefined(next) ? next : panic(`${box.name} has no field '${path}'`)
+            }, box)
+            if (typeof field.setValue !== "function") {return panic(`'${path}' of ${box.name} is not a value`)}
+            field.setValue(value)
+        })
+    }
+
+    const applySound = (service: StudioService, audioUnitBox: AudioUnitBox, instrumentBox: Nullable<Box>,
+                        sound?: SoundPlan): void => {
+        if (!isDefined(sound)) {return}
+        if (isDefined(sound.values) && instrumentBox !== null) {setValues(instrumentBox, sound.values)}
+        if (isDefined(sound.volume)) {audioUnitBox.volume.setValue(sound.volume)}
+        sound.effects?.forEach(({type, label, values}) => {
+            const effectBox = service.project.api.insertEffect(audioUnitBox.audioEffects, EffectFactories.AudioNamed[type])
+            if (isDefined(label)) {effectBox.label.setValue(label)}
+            if (isDefined(values)) {setValues(effectBox, values)}
+        })
     }
 
     const notes = (service: StudioService, regionUuid: string): ReadonlyArray<NoteInfo> => {
