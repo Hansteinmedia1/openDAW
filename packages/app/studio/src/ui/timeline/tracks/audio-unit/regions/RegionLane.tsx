@@ -44,6 +44,7 @@ export const RegionLane = ({lifecycle, trackManager, range, adapter}: Construct)
         adapter.regions.subscribeChanges(requestUpdate),
         adapter.enabled.subscribe(requestUpdate),
         trackManager.service.project.timelineBoxAdapter.signatureTrack.subscribe(requestUpdate),
+        trackManager.service.project.timelineBoxAdapter.markerTrack.subscribe(requestUpdate),
         trackFocus.track.catchupAndSubscribe(owner =>
             element.classList.toggle("focused", owner.contains(adapter))),
         Html.watchIntersection(element, entries => entries
