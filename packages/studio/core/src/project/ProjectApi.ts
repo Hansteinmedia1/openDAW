@@ -638,7 +638,7 @@ export class ProjectApi {
         return NoteRegionBox.create(boxGraph, UUID.generate(), box => {
             box.position.setValue(position)
             box.label.setValue(name ?? "")
-            box.hue.setValue(hue ?? ColorCodes.forTrackType(trackBox.type.getValue()))
+            box.hue.setValue(hue ?? this.#noteTrackHue(trackBox))
             box.mute.setValue(mute ?? false)
             box.duration.setValue(duration)
             box.loopOffset.setValue(loopOffset ?? 0)
@@ -646,6 +646,13 @@ export class ProjectApi {
             box.events.refer(events.owners)
             box.regions.refer(trackBox.regions)
         })
+    }
+
+    #noteTrackHue(trackBox: TrackBox): number {
+        const sibling = trackBox.regions.pointerHub.incoming().map(({box}) => box).find(box => isInstanceOf(box, NoteRegionBox))
+        if (isDefined(sibling)) {return sibling.hue.getValue()}
+        return trackBox.tracks.targetVertex.mapOr(({box}) => isInstanceOf(box, AudioUnitBox)
+            ? ColorCodes.forNoteTrack(box.index.getValue()) : ColorCodes.forTrackType(TrackType.Notes), ColorCodes.forTrackType(TrackType.Notes))
     }
 
     createTrackRegion(trackBox: TrackBox,
@@ -669,7 +676,7 @@ export class ProjectApi {
                     return Option.wrap(NoteRegionBox.create(boxGraph, UUID.generate(), box => {
                         box.position.setValue(startPosition)
                         box.label.setValue(name ?? "")
-                        box.hue.setValue(hue ?? ColorCodes.forTrackType(type))
+                        box.hue.setValue(hue ?? this.#noteTrackHue(trackBox))
                         box.mute.setValue(false)
                         box.duration.setValue(duration)
                         box.loopDuration.setValue(duration)

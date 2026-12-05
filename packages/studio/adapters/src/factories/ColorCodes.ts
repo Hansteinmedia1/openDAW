@@ -30,4 +30,14 @@ export namespace ColorCodes {
                 return 0
         }
     }
+
+    // Shades around the hue of note tracks, so neighbouring note tracks can be told apart
+    export const Amber: ReadonlyArray<{ label: string, hue: number }> = [
+        {label: "Copper", hue: 12}, {label: "Orange", hue: 22}, {label: "Amber", hue: 31},
+        {label: "Ochre", hue: 40}, {label: "Gold", hue: 49}, {label: "Straw", hue: 57}
+    ]
+    const AmberOrder: ReadonlyArray<number> = [3, 5, 0, 2, 4, 1]
+
+    export const forNoteTrack = (index: number): number =>
+        Amber[AmberOrder[Math.max(0, index) % AmberOrder.length]].hue
 }

@@ -29,7 +29,7 @@ export namespace AgentBridge {
     export type NoteInfo = { position: ppqn, duration: ppqn, pitch: int, velocity: number }
     export type RegionInfo = {
         uuid: string, type: "audio" | "notes", label: string, position: ppqn, duration: ppqn
-        loopOffset: ppqn, loopDuration: ppqn, mute: boolean
+        loopOffset: ppqn, loopDuration: ppqn, mute: boolean, hue: number
         file: Nullable<{ uuid: string, name: string }>, notes: Nullable<int>
     }
     export type TrackInfo = { uuid: string, type: "audio" | "notes", regions: ReadonlyArray<RegionInfo> }
@@ -76,6 +76,8 @@ export namespace AgentBridge {
         // Gives an existing instrument track another sound: instrument and effects are replaced, notes and regions stay
         setSound(unitUuid: string, sound: SoundPlan): void
         removeTrack(unitUuid: string): void
+        // Colours all regions of a track (hue in degrees)
+        setHue(unitUuid: string, hue: number): int
         // Moves the notes of a region off the grid and varies their velocity; returns the number of notes
         humanize(regionUuid: string, strength: { milliseconds: number, velocity: number }, seed: int): int
         importSoundfont(data: ArrayBuffer): Promise<{ uuid: string, name: string }>
@@ -127,6 +129,7 @@ export namespace AgentBridge {
             addNotes: plan => addNotes(service, plan),
             setSound: (unitUuid, sound) => setSound(service, unitUuid, sound),
             removeTrack: unitUuid => removeTrack(service, unitUuid),
+            setHue: (unitUuid, hue) => setHue(service, unitUuid, hue),
             humanize: (regionUuid, strength, seed) => humanize(service, regionUuid, strength, seed),
             importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
                 .then(({uuid, name}) => ({uuid, name})),
@@ -189,7 +192,7 @@ export namespace AgentBridge {
             position: box.position.getValue(), duration: toPulses(box, box.duration.getValue()),
             loopOffset: toPulses(box, box.loopOffset.getValue()),
             loopDuration: toPulses(box, box.loopDuration.getValue()),
-            mute: box.mute.getValue(),
+            mute: box.mute.getValue(), hue: box.hue.getValue(),
             file: isInstanceOf(box, AudioRegionBox)
                 ? box.file.targetVertex.mapOr(({box: fileBox}) => ({
                     uuid: UUID.toString(fileBox.address.uuid),
@@ -377,6 +380,17 @@ export namespace AgentBridge {
         const {editing, api, boxGraph} = service.project
         const audioUnitBox = boxGraph.findBox<AudioUnitBox>(UUID.parse(unitUuid)).unwrap("Track not found")
         editing.modify(() => api.deleteAudioUnit(audioUnitBox))
+    }
+
+    const setHue = (service: StudioService, unitUuid: string, hue: number): int => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, boxGraph} = service.project
+        const audioUnitBox = boxGraph.findBox<AudioUnitBox>(UUID.parse(unitUuid)).unwrap("Track not found")
+        const regions = audioUnitBox.tracks.pointerHub.incoming().flatMap(({box}) => asInstanceOf(box, TrackBox)
+            .regions.pointerHub.incoming().map(({box: region}) => region))
+            .filter(box => isInstanceOf(box, AudioRegionBox) || isInstanceOf(box, NoteRegionBox))
+        editing.modify(() => regions.forEach(region => region.hue.setValue(hue)))
+        return regions.length
     }
 
     const humanize = (service: StudioService, regionUuid: string,
