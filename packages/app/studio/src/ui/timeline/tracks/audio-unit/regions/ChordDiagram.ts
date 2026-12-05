@@ -9,6 +9,7 @@ export namespace ChordDiagram {
 
     const Pattern = /^(.*?)\s*\[([xX0-9]{6})]$/
     const MinFrets = 4
+    export const Color = "rgba(255, 255, 255, 0.94)"
 
     export const parse = (label: string): Nullable<Chord> => {
         const match = Pattern.exec(label.trim())
@@ -29,12 +30,12 @@ export namespace ChordDiagram {
         return {first: lowest, count: Math.max(MinFrets, highest - lowest + 1)}
     }
 
-    // All coordinates in canvas pixels. Draws into the box, left aligned and vertically centred
+    // All coordinates in canvas pixels. Draws into the centre of the box
     export const render = (context: CanvasRenderingContext2D, chord: Chord,
                            {x, y, width, height}: { x: number, y: number, width: number, height: number },
                            color: string, dpr: number): void => {
         const {first, count} = window(chord)
-        const padding = 5 * dpr
+        const padding = 4 * dpr
         const numStrings = chord.frets.length
         // One unit is the distance between two strings. Width: marks, the frets, and room for a fret number
         const cellRatio = 1.25
@@ -42,11 +43,11 @@ export namespace ChordDiagram {
         const unit = Math.min(
             (height - padding * 2) / (numStrings - 1 + 0.9),
             (width - padding * 2) / unitsWide,
-            14 * dpr)
+            24 * dpr)
         if (unit < 2.5 * dpr) {return}
         const line = Math.max(1, Math.round(dpr))
         const boardHeight = unit * (numStrings - 1)
-        const left = Math.round(x + padding + unit * 1.1)
+        const left = Math.round(x + (width - unitsWide * unit) / 2 + unit * 1.1)
         const top = Math.round(y + (height - boardHeight) / 2)
         const cell = unit * cellRatio
         const stringY = (index: int): number => Math.round(top + (numStrings - 1 - index) * unit)

@@ -113,8 +113,10 @@ export namespace RegionRenderer {
                     context.beginPath()
                     context.rect(x0Int, labelHeight, xnInt, height - labelHeight)
                     context.clip()
-                    ChordDiagram.render(context, chord,
-                        {x: x0Int, y: labelHeight, width: xnInt, height: height - labelHeight}, contentColor, dpr)
+                    const chordX = Math.floor(range.unitToX(position)) * dpr
+                    ChordDiagram.render(context, chord, {
+                        x: chordX, y: labelHeight, width: Math.floor(range.unitToX(complete)) * dpr - chordX, height: height - labelHeight
+                    }, ChordDiagram.Color, dpr)
                     context.restore()
                     context.font = `${fontSize}px ${fontFamily}`
                 }

@@ -18,6 +18,10 @@ type Construct = {
     service: StudioService
 }
 
+// Follow turns the page before the playhead reaches the edge, so what comes next stays in view
+const FollowTurn = 0.85
+const FollowLead = 0.1
+
 export const Timeline = ({lifecycle, service}: Construct) => {
     const {project, timeline} = service
     const {engine} = project
@@ -65,10 +69,11 @@ export const Timeline = ({lifecycle, service}: Construct) => {
                 if (!followCursor.getValue() || service.regionModifierInProgress) {return}
                 const range = service.timeline.range
                 const position = owner.getValue()
-                if (lastPosition <= range.unitMax && position > range.unitMax) {
-                    range.moveUnitBy(range.unitMax - range.unitMin)
-                } else if (lastPosition >= range.unitMin && position < range.unitMin) {
-                    range.moveUnitBy(range.unitMin - range.unitMax)
+                const span = range.unitMax - range.unitMin
+                const turn = range.unitMin + span * FollowTurn
+                if ((lastPosition <= turn && position > turn) || (lastPosition <= range.unitMax && position > range.unitMax)
+                    || (lastPosition >= range.unitMin && position < range.unitMin)) {
+                    range.moveUnitBy(position - span * FollowLead - range.unitMin)
                 }
                 lastPosition = position
             }
