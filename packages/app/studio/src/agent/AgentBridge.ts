@@ -19,7 +19,7 @@ import {LinkSync} from "@/link/LinkSync"
 import {ServerProjects} from "@/project/ServerProjects"
 import {WatchPulse} from "@/pulse/WatchPulse"
 import {Lines} from "@/lines/Lines"
-import {DeviceBoxUtils, InstrumentFactories, InterpolationFieldAdapter, MetaData, TrackType} from "@opendaw/studio-adapters"
+import {DeviceBoxUtils, InstrumentBox, InstrumentFactories, InterpolationFieldAdapter, MetaData, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
 
@@ -72,6 +72,8 @@ export namespace AgentBridge {
         addAudio(name: string, wav: string, position: ppqn): Promise<string>
         link(): LinkSync.Status
         addNotes(plan: NotePlan): string
+        // Gives an existing instrument track another sound: instrument and effects are replaced, notes and regions stay
+        setSound(unitUuid: string, sound: SoundPlan): void
         importSoundfont(data: ArrayBuffer): Promise<{ uuid: string, name: string }>
         // Server projects: sign in, list areas and projects, open a shared project in its stored room, write it back
         server: {
@@ -119,6 +121,7 @@ export namespace AgentBridge {
             addAudio: (name, wav, position) => addAudio(service, name, wav, position),
             link: () => LinkSync.status(),
             addNotes: plan => addNotes(service, plan),
+            setSound: (unitUuid, sound) => setSound(service, unitUuid, sound),
             importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
                 .then(({uuid, name}) => ({uuid, name})),
             server: {
@@ -314,6 +317,29 @@ export namespace AgentBridge {
             })
             return UUID.toString(audioUnitBox.address.uuid)
         }).unwrap("Could not add notes")
+    }
+
+    const setSound = (service: StudioService, unitUuid: string, sound: SoundPlan): void => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, api, boxGraph} = service.project
+        const audioUnitBox = boxGraph.findBox<AudioUnitBox>(UUID.parse(unitUuid)).unwrap("Track not found")
+        const current = audioUnitBox.input.pointerHub.incoming().at(0)?.box
+        if (!isDefined(current) || !DeviceBoxUtils.isInstrumentDeviceBox(current)) {return panic("Track has no instrument")}
+        const label = DeviceBoxUtils.lookupLabelField(current).getValue()
+        editing.modify(() => {
+            const {soundfont} = sound
+            const replaced = isDefined(soundfont)
+                ? api.replaceMIDIInstrument(current as InstrumentBox, InstrumentFactories.Soundfont,
+                    boxGraph.findBox<SoundfontFileBox>(UUID.parse(soundfont.uuid))
+                        .unwrapOrElse(() => SoundfontFileBox.create(boxGraph, UUID.parse(soundfont.uuid),
+                            box => box.fileName.setValue(soundfont.name))))
+                : api.replaceMIDIInstrument(current as InstrumentBox, InstrumentFactories.Vaporisateur)
+            const instrumentBox = replaced.asOption().unwrap("Could not replace the instrument")
+            instrumentBox.label.setValue(label)
+            if (isDefined(soundfont)) {setValues(instrumentBox, {presetIndex: soundfont.preset})}
+            audioUnitBox.audioEffects.pointerHub.incoming().forEach(({box}) => box.delete())
+            applySound(service, audioUnitBox, instrumentBox, sound)
+        })
     }
 
     // Sets fields of a box by name. A path walks into nested objects and arrays: "oscillators.1.volume"
