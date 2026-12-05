@@ -63,9 +63,6 @@ export const Header = ({lifecycle, service}: Construct) => {
     const {preferences} = service.engine
     const transport: HTMLElement = <TransportGroup lifecycle={lifecycle} service={service}/>
     const timecodes: HTMLElement = <TimeStateDisplay lifecycle={lifecycle} service={service}/>
-    const manuals: HTMLAnchorElement = (
-        <a className="manuals" href="/manuals/" target="manuals" title="Manuals"><Icon symbol={IconSymbol.Help}/></a>
-    )
     const spotlight: HTMLElement = (
         <Checkbox lifecycle={lifecycle}
                   model={service.spotlight.isOpen}
@@ -80,19 +77,17 @@ export const Header = ({lifecycle, service}: Construct) => {
             <Icon symbol={IconSymbol.Search}/>
         </Checkbox>
     )
-    TourAnchors.register(lifecycle, manuals, "manuals")
     TourAnchors.register(lifecycle, transport, "transport")
     TourAnchors.register(lifecycle, timecodes, "timecodes")
     return (
         <header className={className} data-app-header>
             <MenuButton root={service.menu}
                         onInit={element => TourAnchors.register(lifecycle, element, "menu")}
-                        appearance={{color: Colors.gray, activeColor: Colors.bright, tinyTriangle: true}}>
+                        appearance={{color: Colors.gray, activeColor: Colors.bright}}>
                 <h5><img src="/basalt-mark.svg" alt=""/>Basalt</h5>
             </MenuButton>
             <hr/>
             <div className="group">
-                {manuals}
                 {spotlight}
             </div>
             <hr/>
