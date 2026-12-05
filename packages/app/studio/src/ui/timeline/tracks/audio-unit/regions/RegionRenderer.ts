@@ -47,9 +47,17 @@ export namespace RegionRenderer {
         context.textBaseline = "middle"
         context.font = `${fontSize}px ${fontFamily}`
 
+        const {timelineBoxAdapter: {signatureTrack, markerTrack}} = tracks.service.project
+        markerTrack.events.asArray().forEach((marker, part, markers) => {
+            if ((part & 1) === 0) {return}
+            const x0 = Math.floor(range.unitToX(marker.position)) * dpr
+            const x1 = part + 1 < markers.length ? Math.floor(range.unitToX(markers[part + 1].position)) * dpr : width
+            if (x1 <= 0 || x0 >= width) {return}
+            context.fillStyle = "rgba(255, 255, 255, 0.04)"
+            context.fillRect(x0, 0, x1 - x0, height)
+        })
         const grid = true
         if (grid) {
-            const {timelineBoxAdapter: {signatureTrack}} = tracks.service.project
             context.fillStyle = "rgba(0, 0, 0, 0.3)"
             TimeGrid.fragment(
                 signatureTrack,
@@ -84,6 +92,29 @@ export namespace RegionRenderer {
                 const {labelColor, labelBackground, contentColor, contentBackground, loopStrokeColor} =
                     RegionPaintBucket.create(region, selected, trackDisabled)
                 context.clearRect(x0Int, 0, xnInt, height)
+                const label = TimelineLabels.forRegion(region)
+                const chord = ChordDiagram.parse(label)
+                if (chord !== null) {
+                    const strip = 3 * dpr
+                    context.fillStyle = labelBackground
+                    context.fillRect(x0Int, 0, xnInt, strip)
+                    context.fillStyle = ChordDiagram.background(markerTrack.events.floorLastIndex(position))
+                    context.fillRect(x0Int, strip, xnInt, height - strip)
+                    if (selected) {
+                        context.fillStyle = "rgba(255, 255, 255, 0.1)"
+                        context.fillRect(x0Int, strip, xnInt, height - strip)
+                    }
+                    context.save()
+                    context.beginPath()
+                    context.rect(x0Int, strip, xnInt, height - strip)
+                    context.clip()
+                    const chordX = Math.floor(range.unitToX(position)) * dpr
+                    ChordDiagram.render(context, chord, {
+                        x: chordX, y: strip, width: Math.floor(range.unitToX(complete)) * dpr - chordX, height: height - strip
+                    }, ChordDiagram.Color, dpr)
+                    context.restore()
+                    continue
+                }
                 context.fillStyle = labelBackground
                 context.fillRect(x0Int, 0, xnInt, labelHeight)
                 context.fillStyle = contentBackground
@@ -97,9 +128,7 @@ export namespace RegionRenderer {
                 }
                 const textX = x0Int + 3 * dpr
                 const textY = 1 + labelHeight / 2
-                const label = TimelineLabels.forRegion(region)
-                const chord = ChordDiagram.parse(label)
-                const name = Context2d.truncateText(context, chord?.name ?? label, maxTextWidth)
+                const name = Context2d.truncateText(context, label, maxTextWidth)
                 context.fillText(name.text, textX, textY)
                 TimelineLabels.grooveOf(region.box).ifSome(groove => {
                     const space = name.text.length === 0 ? 0 : context.measureText(" ").width
@@ -108,18 +137,6 @@ export namespace RegionRenderer {
                     context.font = `italic ${fontSize}px ${fontFamily}`
                     context.fillText(Context2d.truncateText(context, groove, remaining).text, textX + name.width + space, textY)
                 })
-                if (chord !== null) {
-                    context.save()
-                    context.beginPath()
-                    context.rect(x0Int, labelHeight, xnInt, height - labelHeight)
-                    context.clip()
-                    const chordX = Math.floor(range.unitToX(position)) * dpr
-                    ChordDiagram.render(context, chord, {
-                        x: chordX, y: labelHeight, width: Math.floor(range.unitToX(complete)) * dpr - chordX, height: height - labelHeight
-                    }, ChordDiagram.Color, dpr)
-                    context.restore()
-                    context.font = `${fontSize}px ${fontFamily}`
-                }
                 if (region.hasCollection) {
                     const loops = Array.from(LoopableRegion.locateLoops({
                         position, complete,

@@ -76,6 +76,8 @@ export namespace AgentBridge {
         // Gives an existing instrument track another sound: instrument and effects are replaced, notes and regions stay
         setSound(unitUuid: string, sound: SoundPlan): void
         removeTrack(unitUuid: string): void
+        // Replaces all markers of the timeline (song parts)
+        setMarkers(markers: ReadonlyArray<{ position: ppqn, label: string }>): void
         // Colours all regions of a track (hue in degrees)
         setHue(unitUuid: string, hue: number): int
         // Moves the notes of a region off the grid and varies their velocity; returns the number of notes
@@ -130,6 +132,7 @@ export namespace AgentBridge {
             setSound: (unitUuid, sound) => setSound(service, unitUuid, sound),
             removeTrack: unitUuid => removeTrack(service, unitUuid),
             setHue: (unitUuid, hue) => setHue(service, unitUuid, hue),
+            setMarkers: markers => setMarkers(service, markers),
             humanize: (regionUuid, strength, seed) => humanize(service, regionUuid, strength, seed),
             importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
                 .then(({uuid, name}) => ({uuid, name})),
@@ -380,6 +383,20 @@ export namespace AgentBridge {
         const {editing, api, boxGraph} = service.project
         const audioUnitBox = boxGraph.findBox<AudioUnitBox>(UUID.parse(unitUuid)).unwrap("Track not found")
         editing.modify(() => api.deleteAudioUnit(audioUnitBox))
+    }
+
+    const setMarkers = (service: StudioService, markers: ReadonlyArray<{ position: ppqn, label: string }>): void => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, boxGraph, timelineBox} = service.project
+        editing.modify(() => {
+            timelineBox.markerTrack.markers.pointerHub.incoming().forEach(({box}) => box.delete())
+            markers.forEach(({position, label}) => MarkerBox.create(boxGraph, UUID.generate(), box => {
+                box.position.setValue(position)
+                box.label.setValue(label)
+                box.hue.setValue(190)
+                box.track.refer(timelineBox.markerTrack.markers)
+            }))
+        })
     }
 
     const setHue = (service: StudioService, unitUuid: string, hue: number): int => {
