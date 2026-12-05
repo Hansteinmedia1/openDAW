@@ -11,7 +11,8 @@ import {
     NoteMidiExport,
     TimelineRange
 } from "@opendaw/studio-core"
-import {AnyRegionBoxAdapter, AudioRegionBoxAdapter, Grooves} from "@opendaw/studio-adapters"
+import {AnyRegionBoxAdapter, AudioRegionBoxAdapter, Grooves, NoteRegionBoxAdapter} from "@opendaw/studio-adapters"
+import {Humanize} from "@/ui/timeline/editors/notes/Humanize"
 import {RegionCaptureTarget} from "@/ui/timeline/tracks/audio-unit/regions/RegionCapturing.ts"
 import {TimelineBox} from "@opendaw/studio-boxes"
 import {Surface} from "@/ui/surface/Surface.tsx"
@@ -161,6 +162,13 @@ export const installRegionContextMenu =
                 MenuItem.default({label: "Detect Key", hidden: region.type !== "note-region"})
                     .setTriggerProcedure(() => HarmonyDetection.detectKey(service,
                         HarmonyDetection.fromRegions(selection.selected()))),
+                MenuItem.default({label: "Humanize Notes", hidden: region.type !== "note-region"})
+                    .setRuntimeChildrenProcedure(parent => parent.addMenuItem(...Humanize.Strengths.map(strength =>
+                        MenuItem.default({label: strength.label}).setTriggerProcedure(() => editing.modify(() =>
+                            new Set(selection.selected().filter(adapter => isInstanceOf(adapter, NoteRegionBoxAdapter))
+                                .flatMap(adapter => adapter.optCollection.unwrapOrNull() ?? []))
+                                .forEach(collection => Humanize.modify(collection.events.asArray().map(({box}) => box),
+                                    Humanize.options(strength, timelineBox.bpm.getValue())))))))),
                 MenuItem.default({label: "Bounce...", selectable: AudioBounce.canBounce(selection.selected())})
                     .setTriggerProcedure(() => Bounces.bounceRegions(service, selection.selected().slice())
                         .then(EmptyExec, console.warn)),

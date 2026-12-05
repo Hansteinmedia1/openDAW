@@ -175,7 +175,8 @@ export const NoteEditor =
                 events: reader.content.events,
                 stepRecording,
                 api: project.api,
-                keyAt: position => keyTrack.keyAt(position + reader.offset)
+                keyAt: position => keyTrack.keyAt(position + reader.offset),
+                tempo: () => project.timelineBox.bpm.getValue()
             })),
             installEditorBody({element: pitchBody, range, reader}),
             Html.watchResize(pitchBody, (() => {

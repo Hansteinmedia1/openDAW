@@ -22,6 +22,7 @@ import {Lines} from "@/lines/Lines"
 import {DeviceBoxUtils, InstrumentBox, InstrumentFactories, InterpolationFieldAdapter, MetaData, TrackType} from "@opendaw/studio-adapters"
 import {AudioContentFactory, EffectFactories} from "@opendaw/studio-core"
 import {StudioService} from "@/service/StudioService"
+import {Humanize} from "@/ui/timeline/editors/notes/Humanize"
 
 // Lets an automated participant (a headless browser in a live room) read the open project and add content to it
 export namespace AgentBridge {
@@ -74,6 +75,9 @@ export namespace AgentBridge {
         addNotes(plan: NotePlan): string
         // Gives an existing instrument track another sound: instrument and effects are replaced, notes and regions stay
         setSound(unitUuid: string, sound: SoundPlan): void
+        removeTrack(unitUuid: string): void
+        // Moves the notes of a region off the grid and varies their velocity; returns the number of notes
+        humanize(regionUuid: string, strength: { milliseconds: number, velocity: number }, seed: int): int
         importSoundfont(data: ArrayBuffer): Promise<{ uuid: string, name: string }>
         // Server projects: sign in, list areas and projects, open a shared project in its stored room, write it back
         server: {
@@ -122,6 +126,8 @@ export namespace AgentBridge {
             link: () => LinkSync.status(),
             addNotes: plan => addNotes(service, plan),
             setSound: (unitUuid, sound) => setSound(service, unitUuid, sound),
+            removeTrack: unitUuid => removeTrack(service, unitUuid),
+            humanize: (regionUuid, strength, seed) => humanize(service, regionUuid, strength, seed),
             importSoundfont: data => service.soundfontService.importFile({arrayBuffer: data})
                 .then(({uuid, name}) => ({uuid, name})),
             server: {
@@ -364,6 +370,24 @@ export namespace AgentBridge {
             if (isDefined(label)) {effectBox.label.setValue(label)}
             if (isDefined(values)) {setValues(effectBox, values)}
         })
+    }
+
+    const removeTrack = (service: StudioService, unitUuid: string): void => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, api, boxGraph} = service.project
+        const audioUnitBox = boxGraph.findBox<AudioUnitBox>(UUID.parse(unitUuid)).unwrap("Track not found")
+        editing.modify(() => api.deleteAudioUnit(audioUnitBox))
+    }
+
+    const humanize = (service: StudioService, regionUuid: string,
+                      strength: { milliseconds: number, velocity: number }, seed: int): int => {
+        if (!service.hasProfile) {return panic("No project is open")}
+        const {editing, boxGraph, timelineBox} = service.project
+        const region = boxGraph.findBox<NoteRegionBox>(UUID.parse(regionUuid)).unwrap("Region not found")
+        const events = region.events.targetVertex.mapOr(({box}) => asInstanceOf(box, NoteEventCollectionBox)
+            .events.pointerHub.incoming().map(({box: event}) => asInstanceOf(event, NoteEventBox)), [])
+        editing.modify(() => Humanize.modify(events, Humanize.options(strength, timelineBox.bpm.getValue(), seed)))
+        return events.length
     }
 
     const notes = (service: StudioService, regionUuid: string): ReadonlyArray<NoteInfo> => {

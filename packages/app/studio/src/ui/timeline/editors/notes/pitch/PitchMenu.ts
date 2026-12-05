@@ -1,11 +1,12 @@
 import {Snapping} from "@/ui/timeline/Snapping.ts"
-import {Editing, Func, MutableObservableValue, Procedure, Selection} from "@opendaw/lib-std"
+import {Editing, Func, MutableObservableValue, Procedure, Provider, Selection} from "@opendaw/lib-std"
 import {NoteEventBoxAdapter} from "@opendaw/studio-adapters"
-import {EventCollection, Harmony, ppqn} from "@opendaw/lib-dsp"
+import {bpm, EventCollection, Harmony, ppqn} from "@opendaw/lib-dsp"
 import {NoteEditorShortcuts} from "@/ui/shortcuts/NoteEditorShortcuts"
 import {MenuCollector, MenuItem, ProjectApi} from "@opendaw/studio-core"
+import {Humanize} from "@/ui/timeline/editors/notes/Humanize"
 
-export const createPitchMenu = ({editing, snapping, selection, events, stepRecording, api, keyAt}: {
+export const createPitchMenu = ({editing, snapping, selection, events, stepRecording, api, keyAt, tempo}: {
     editing: Editing
     snapping: Snapping
     selection: Selection<NoteEventBoxAdapter>
@@ -13,6 +14,7 @@ export const createPitchMenu = ({editing, snapping, selection, events, stepRecor
     stepRecording: MutableObservableValue<boolean>
     api: ProjectApi
     keyAt: Func<ppqn, Harmony.Key>
+    tempo: Provider<bpm>
 }): Procedure<MenuCollector> => {
     const modify = (procedure: Procedure<ReadonlyArray<NoteEventBoxAdapter>>) => {
         const adapters: ReadonlyArray<NoteEventBoxAdapter> = selection.isEmpty() ? events.asArray() : selection.selected()
@@ -52,6 +54,10 @@ export const createPitchMenu = ({editing, snapping, selection, events, stepRecor
         MenuItem.default({label: "Quantize Notes", separatorBefore: true})
             .setTriggerProcedure(() => modify(adapters => adapters.forEach(({box, position}) =>
                 box.position.setValue(snapping.round(position))))),
+        MenuItem.default({label: "Humanize"})
+            .setRuntimeChildrenProcedure(parent => parent.addMenuItem(...Humanize.Strengths.map(strength =>
+                MenuItem.default({label: strength.label}).setTriggerProcedure(() => modify(adapters =>
+                    Humanize.modify(adapters.map(({box}) => box), Humanize.options(strength, tempo()))))))),
         MenuItem.default({label: "Resize x2"})
             .setTriggerProcedure(() => modify(adapters => {
                 const origin = adapters.reduce((min, {position}) => Math.min(min, position), Number.MAX_SAFE_INTEGER)

@@ -292,7 +292,8 @@ export const PitchEditor = ({
             events: reader.content.events,
             stepRecording,
             api: project.api,
-            keyAt: position => reader.timelineBoxAdapter.keyTrack.keyAt(position + reader.offset)
+            keyAt: position => reader.timelineBoxAdapter.keyTrack.keyAt(position + reader.offset),
+            tempo: () => project.timelineBox.bpm.getValue()
         }),
         positioner.subscribe(renderer.requestUpdate),
         range.subscribe(renderer.requestUpdate),
