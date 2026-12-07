@@ -160,7 +160,9 @@ export const populateStudioMenu = (service: StudioService) => {
                                 .setTriggerProcedure(() => ServerProjects.browse(service)),
                             MenuItem.default({label: "Hochladen...", selectable: service.hasProfile})
                                 .setTriggerProcedure(() => ServerProjects.save(service)),
-                            MenuItem.default({label: "Abmelden", separatorBefore: true})
+                            MenuItem.default({label: "Konto...", separatorBefore: true})
+                                .setTriggerProcedure(() => ServerProjects.account(service)),
+                            MenuItem.default({label: "Abmelden"})
                                 .setTriggerProcedure(() => ServerProjects.signOut(service)),
                             MenuItem.default({label: "Help", icon: IconSymbol.Help, separatorBefore: true})
                                 .setTriggerProcedure(() => openManual("/manuals/nextcloud"))

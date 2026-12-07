@@ -43,6 +43,8 @@ export namespace ServerProjects {
     // The login page signs in once; its session cookie authenticates every request, so no password is kept here
     let session: Option<Session> = Option.None
     let shared: Nullable<Shared> = null
+    // Name shown in the header and in shared rooms; empty while nobody is signed in
+    export const displayName = new DefaultObservableValue<string>("")
 
     export const user = (): Option<string> => session.map(({credentials}) => credentials.username)
     export const sharedProject = (): Option<{ space: string, uuid: string, name: string }> => Option.wrap(shared)
@@ -79,6 +81,7 @@ export namespace ServerProjects {
             return false
         }
         session = Option.wrap({credentials: {baseUrl: root, username: response.value.user, appPassword: ""}, display: response.value.display ?? response.value.user, spaces: [], admin: response.value.admin === true})
+        displayName.setValue(response.value.display ?? response.value.user)
         const result = await Promises.tryCatch(spaces())
         if (result.status === "rejected") {
             session = Option.None
@@ -106,6 +109,14 @@ export namespace ServerProjects {
         await logout()
         location.assign("/login")
     }
+    export const setDisplayName = async (value: string): Promise<string> => {
+        const {display} = await request<{ display: string }>("account", "POST", {display: value})
+        session = session.map(current => ({...current, display}))
+        displayName.setValue(display)
+        return display
+    }
+    export const changePassword = (current: string, password: string): Promise<void> =>
+        request("account/password", "POST", {current, password})
     export const isAdmin = (): boolean => session.mapOr(({admin}) => admin, false)
     export const accessRequests = (): Promise<ReadonlyArray<AccessRequest>> => request("access-requests")
     export const settleAccessRequest = (id: string): Promise<void> => request(`access-requests/${encodeURIComponent(id)}`, "DELETE")
@@ -287,6 +298,73 @@ export namespace ServerProjects {
         Surface.get().flyout.appendChild(dialog)
         dialog.showModal()
         return promise
+    }
+
+    // The account: who is signed in, display name and password
+    export const account = async (service: StudioService): Promise<void> => {
+        if (!await ensureSession()) {return}
+        const {credentials: {username}, display} = session.unwrap()
+        const field = (type: string, key: string, autocomplete: string, value: string = ""): HTMLInputElement => {
+            const input: HTMLInputElement = <input className="default" type={type} value={value}/>
+            input.autocomplete = autocomplete as AutoFill
+            input.dataset.account = key
+            return input
+        }
+        const name = field("text", "display", "nickname", display)
+        name.maxLength = 40
+        const current = field("password", "current", "current-password")
+        const next = field("password", "next", "new-password")
+        const repeat = field("password", "repeat", "new-password")
+        const nameStatus: HTMLElement = <div className="status" data-account="display-status"/>
+        const passwordStatus: HTMLElement = <div className="status" data-account="password-status"/>
+        const report = (target: HTMLElement, text: string, error: boolean = false): void => {
+            target.textContent = text
+            target.classList.toggle("error", error)
+        }
+        const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error)
+        const saveName = async (): Promise<void> => {
+            const result = await Promises.tryCatch(setDisplayName(name.value))
+            if (result.status === "rejected") {return report(nameStatus, messageOf(result.error), true)}
+            name.value = result.value
+            report(nameStatus, "Gespeichert")
+        }
+        const savePassword = async (): Promise<void> => {
+            if (next.value !== repeat.value) {return report(passwordStatus, "Die beiden neuen Passwörter stimmen nicht überein.", true)}
+            const result = await Promises.tryCatch(changePassword(current.value, next.value))
+            if (result.status === "rejected") {return report(passwordStatus, messageOf(result.error), true)}
+            for (const input of [current, next, repeat]) {input.value = ""}
+            report(passwordStatus, "Passwort geändert")
+        }
+        const dialog: HTMLDialogElement = (
+            <Dialog headline="Konto" icon={IconSymbol.UserFolder} cancelable={true} growWidth={true}
+                    buttons={[
+                        {
+                            text: "Abmelden", onClick: async handler => {
+                                handler.close()
+                                await signOut(service)
+                            }
+                        },
+                        {text: "Schließen", onClick: handler => handler.close()}
+                    ]}>
+                <div className={Html.buildClassList(className, "account")} style={{padding: "1em 0"}}>
+                    <label>Zugang</label>
+                    <div data-account="user">{username}</div>
+                    <label>Anzeigename</label>
+                    {name}
+                    <div className="action">{button("Speichern", saveName, true)}{nameStatus}</div>
+                    <hr/>
+                    <label>Aktuelles Passwort</label>
+                    {current}
+                    <label>Neues Passwort</label>
+                    {next}
+                    <label>Neues Passwort wiederholen</label>
+                    {repeat}
+                    <div className="action">{button("Passwort ändern", savePassword, true)}{passwordStatus}</div>
+                </div>
+            </Dialog>
+        )
+        Surface.get().flyout.appendChild(dialog)
+        dialog.showModal()
     }
 
     // "Server-Projekte → Öffnen...": areas on top, the projects of the chosen area below

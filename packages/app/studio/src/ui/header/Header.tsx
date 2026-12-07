@@ -146,6 +146,17 @@ export const Header = ({lifecycle, service}: Construct) => {
             </div>
             <hr/>
             <PerformanceStats lifecycle={lifecycle} service={service}/>
+            <div className="group hidden" data-account-button
+                 onInit={element => lifecycle.own(ServerProjects.displayName.catchupAndSubscribe(owner =>
+                     element.classList.toggle("hidden", owner.getValue().length === 0)))}>
+                <Button lifecycle={lifecycle}
+                        appearance={{color: Colors.gray, activeColor: Colors.bright, tooltip: "Konto"}}
+                        onClick={() => ServerProjects.account(service)}>
+                    <span className="account-name"
+                          onInit={element => lifecycle.own(ServerProjects.displayName.catchupAndSubscribe(owner =>
+                              element.textContent = owner.getValue()))}/>
+                </Button>
+            </div>
             <div className="group hidden" data-sign-out
                  onInit={element => ServerProjects.resume().then(signedIn => element.classList.toggle("hidden", !signedIn))}>
                 <Button lifecycle={lifecycle}
