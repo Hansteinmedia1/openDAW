@@ -24,6 +24,8 @@ import {CaptureMidiButton} from "@/ui/header/CaptureMidiButton"
 import {MidiAccessButton} from "@/ui/header/MidiAccessButton"
 import {TourAnchors} from "@/ui/tour/TourAnchors"
 import {Checkbox} from "@/ui/components/Checkbox"
+import {Button} from "@/ui/components/Button.tsx"
+import {ServerProjects} from "@/project/ServerProjects"
 
 const className = Html.adoptStyleSheet(css, "Header")
 
@@ -144,6 +146,14 @@ export const Header = ({lifecycle, service}: Construct) => {
             </div>
             <hr/>
             <PerformanceStats lifecycle={lifecycle} service={service}/>
+            <div className="group hidden" data-sign-out
+                 onInit={element => ServerProjects.resume().then(signedIn => element.classList.toggle("hidden", !signedIn))}>
+                <Button lifecycle={lifecycle}
+                        appearance={{color: Colors.gray, activeColor: Colors.bright, tooltip: "Abmelden"}}
+                        onClick={() => ServerProjects.signOut(service)}>
+                    <Icon symbol={IconSymbol.Exit}/>
+                </Button>
+            </div>
         </header>
     )
 }

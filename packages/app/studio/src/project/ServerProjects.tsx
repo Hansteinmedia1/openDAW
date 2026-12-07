@@ -35,7 +35,7 @@ export namespace ServerProjects {
     export type Version = { id: string, time: string, user: string, size: number, name: Nullable<string> }
     export type Trashed = { id: string, time: string, user: string, uuid: string, name: Nullable<string> }
     export type AccessRequest = { id: string, time: string, name: string, email: string, message: string }
-    type Session = { credentials: NextcloudCredentials, spaces: ReadonlyArray<Space>, admin: boolean }
+    type Session = { credentials: NextcloudCredentials, display: string, spaces: ReadonlyArray<Space>, admin: boolean }
     type Shared = { space: Space, uuid: UUID.Bytes, name: string, project: Project, dirty: boolean, saving: boolean }
 
     const AutosaveDelay = TimeSpan.seconds(45)
@@ -73,12 +73,12 @@ export namespace ServerProjects {
     export const resume = async (baseUrl: string = DefaultBaseUrl): Promise<boolean> => {
         const root = baseUrl.replace(/\/+$/, "")
         const response = await Promises.tryCatch(fetch(`${root}/api/session`, {credentials: "same-origin", cache: "no-store"})
-            .then(async result => result.ok ? await result.json() as { user?: string, admin?: boolean } : {}))
+            .then(async result => result.ok ? await result.json() as { user?: string, display?: string, admin?: boolean } : {}))
         if (response.status === "rejected" || typeof response.value.user !== "string") {
             session = Option.None
             return false
         }
-        session = Option.wrap({credentials: {baseUrl: root, username: response.value.user, appPassword: ""}, spaces: [], admin: response.value.admin === true})
+        session = Option.wrap({credentials: {baseUrl: root, username: response.value.user, appPassword: ""}, display: response.value.display ?? response.value.user, spaces: [], admin: response.value.admin === true})
         const result = await Promises.tryCatch(spaces())
         if (result.status === "rejected") {
             session = Option.None
@@ -100,12 +100,18 @@ export namespace ServerProjects {
         session = Option.None
         await Promises.tryCatch(fetch(`${base}/api/logout`, {method: "POST", credentials: "same-origin", cache: "no-store"}))
     }
+    // Ends the session and leads to the login page; asks first when the open project has unsaved changes
+    export const signOut = async (service: StudioService): Promise<void> => {
+        if (!await service.projectProfileService.approveLosingChanges()) {return}
+        await logout()
+        location.assign("/login")
+    }
     export const isAdmin = (): boolean => session.mapOr(({admin}) => admin, false)
     export const accessRequests = (): Promise<ReadonlyArray<AccessRequest>> => request("access-requests")
     export const settleAccessRequest = (id: string): Promise<void> => request(`access-requests/${encodeURIComponent(id)}`, "DELETE")
     export const spaces = async (): Promise<ReadonlyArray<Space>> => {
         const result = await request<{ spaces: ReadonlyArray<Space> }>("me")
-        session = session.map(({credentials, admin}) => ({credentials, admin, spaces: result.spaces}))
+        session = session.map(current => ({...current, spaces: result.spaces}))
         return result.spaces
     }
     export const createSpace = (name: string, members: ReadonlyArray<string>): Promise<Space> =>
@@ -132,7 +138,7 @@ export namespace ServerProjects {
     export const openShared = async (service: StudioService, spaceId: string, uuid: UUID.Bytes,
                                      progress: (value: unitValue) => void = () => {},
                                      signal?: AbortSignal): Promise<Project> => {
-        const {credentials, spaces} = session.unwrap("Not signed in")
+        const {display, spaces} = session.unwrap("Not signed in")
         const space = spaces.find(({id}) => id === spaceId) ?? panic("Bereich nicht gefunden")
         const handler = handlerOf(spaceId, signal)
         const profile = await SharedFolderSync.openProject(service, handler, uuid, progress, signal)
@@ -140,7 +146,7 @@ export namespace ServerProjects {
         const name = (await projects(spaceId)).find(listing => UUID.equals(listing.uuid, uuid))?.entry.meta.name ?? profile.meta.name
         const {room} = await request<{ room: string }>(
             `spaces/${encodeURIComponent(spaceId)}/projects/${UUID.toString(uuid)}/room`, "POST")
-        const joined = await enterRoom(service, {roomName: room, userName: credentials.username, userColor: readIdentity().color},
+        const joined = await enterRoom(service, {roomName: room, userName: display, userColor: readIdentity().color},
             {source: Option.wrap(profile.project), silent: true, displayName: name})
         const project = joined.unwrapOrElse(() => panic("Der Raum ist nicht erreichbar"))
         const context: Shared = {space, uuid, name, project, dirty: false, saving: false}
@@ -368,9 +374,7 @@ export namespace ServerProjects {
                         {
                             text: "Abmelden", onClick: async handler => {
                                 handler.close()
-                                if (!await service.projectProfileService.approveLosingChanges()) {return}
-                                await logout()
-                                location.assign("/login")
+                                await signOut(service)
                             }
                         },
                         {text: "Schließen", onClick: handler => handler.close()}
