@@ -9,9 +9,14 @@ export namespace AbletonLiveSetWriter {
         type: "audio", relativePath: string, durationInSeconds: number, sampleRate: number
         warpMarkers: ReadonlyArray<WarpMarker>
     }
+    // One pad of a Drum Rack: a Simpler in one-shot mode playing one sample on one key
+    export type DrumPad = {
+        key: int, name: string, relativePath: string, sampleRate: number, frames: int, startFrame: int, endFrame: int
+        decibel: number, pan: number, cents: number, mute: boolean, choke: boolean, gated: boolean, fadeOutMillis: number
+    }
     export type Track = {
         name: string, type: "notes" | "audio", volume: number, pan: number, mute: boolean
-        clips: ReadonlyArray<NoteClip | AudioClip>
+        clips: ReadonlyArray<NoteClip | AudioClip>, drumPads?: ReadonlyArray<DrumPad>
     }
     export type LiveSet = {
         bpm: number, numerator: int, denominator: int
@@ -57,7 +62,8 @@ export namespace AbletonLiveSetWriter {
             routing("AudioOutputRouting", "AudioOut/Main", "Main")
             + mixer(track.volume, track.pan, !track.mute, id)
             + mainSequencer + freezeSequencer
-            + element("DeviceChain", {}, element("Devices", {}, "") + element("SignalModulations", {}, "")))
+            + element("DeviceChain", {}, element("Devices", {}, isDefined(track.drumPads) && track.drumPads.length > 0
+                ? writeDrumRack(track.name, track.drumPads, id) : "") + element("SignalModulations", {}, "")))
         return element(isNotes ? "MidiTrack" : "AudioTrack", {Id: index + 10},
             element("Name", {}, value("EffectiveName", track.name) + value("UserName", track.name)
                 + value("Annotation", "") + value("MemorizedFirstClipName", ""))
@@ -119,15 +125,60 @@ export namespace AbletonLiveSetWriter {
 
     const writeAudioClip = (clip: AudioClip, index: int): string => element("AudioClip", {Id: index, Time: clip.time},
         clipFrame(clip, index)
-        + element("SampleRef", {}, element("FileRef", {}, value("RelativePathType", 1)
-                + value("RelativePath", clip.relativePath) + value("Path", "") + value("Type", 1)
-                + value("LivePackName", "") + value("LivePackId", "") + value("OriginalFileSize", 0) + value("OriginalCrc", 0))
-            + value("LastModDate", 0) + element("SourceContext", {}, "") + value("SampleUsageHint", 0)
-            + value("DefaultDuration", Math.round(clip.durationInSeconds * clip.sampleRate))
-            + value("DefaultSampleRate", clip.sampleRate))
+        + sampleRef(clip.relativePath, Math.round(clip.durationInSeconds * clip.sampleRate), clip.sampleRate)
         + value("WarpMode", 4) + value("Fade", true) + value("PitchCoarse", 0) + value("PitchFine", 0) + value("SampleVolume", 1)
         + element("WarpMarkers", {}, clip.warpMarkers.map((marker, markerIndex) =>
             element("WarpMarker", {Id: markerIndex, SecTime: marker.seconds, BeatTime: marker.beats}, null)).join("")))
+
+    const sampleRef = (relativePath: string, frames: int, sampleRate: number): string =>
+        element("SampleRef", {}, element("FileRef", {}, value("RelativePathType", 1)
+                + value("RelativePath", relativePath) + value("Path", "") + value("Type", 1)
+                + value("LivePackName", "") + value("LivePackId", "") + value("OriginalFileSize", 0) + value("OriginalCrc", 0))
+            + value("LastModDate", 0) + element("SourceContext", {}, "") + value("SampleUsageHint", 0)
+            + value("DefaultDuration", frames) + value("DefaultSampleRate", sampleRate))
+
+    // Live counts the pads of a Drum Rack downwards: receiving note = 128 - MIDI key
+    const writeDrumRack = (name: string, pads: ReadonlyArray<DrumPad>, id: () => int): string =>
+        element("DrumGroupDevice", {Id: 0}, value("LomId", 0) + toggle("On", true, id) + value("UserName", name)
+            + element("Branches", {}, pads.map((pad, index) => writeDrumPad(pad, index, id)).join(""))
+            + element("ReturnBranches", {}, ""))
+
+    const writeDrumPad = (pad: DrumPad, index: int, id: () => int): string => {
+        const semitones = Math.round(pad.cents / 100)
+        const part = element("MultiSamplePart", {Id: 0}, value("LomId", 0) + value("Name", pad.name) + value("Selection", true)
+            + value("IsActive", true) + value("Solo", false) + range("KeyRange", 0, 127) + range("VelocityRange", 1, 127)
+            + range("SelectorRange", 0, 127) + value("RootKey", 60) + value("Detune", 0) + value("TuneScale", 100)
+            + value("Panorama", 0) + value("Volume", 1) + value("Link", false)
+            + value("SampleStart", pad.startFrame) + value("SampleEnd", pad.endFrame)
+            + sampleRef(pad.relativePath, pad.frames, pad.sampleRate)
+            + element("SampleWarpProperties", {}, value("WarpMode", 0) + value("IsWarped", false)))
+        const simpler = element("OriginalSimpler", {Id: 0}, value("LomId", 0) + toggle("On", true, id)
+            + element("Player", {}, element("MultiSampleMap", {}, element("SampleParts", {}, part)
+                + value("LoadInRam", false) + value("LayerCrossfade", 0)))
+            + element("Pitch", {}, parameter("TransposeKey", semitones, id, [-48, 48])
+                + parameter("TransposeFine", pad.cents - semitones * 100, id, [-50, 50]))
+            + element("VolumeAndPan", {}, parameter("Volume", Math.max(-36, Math.min(36, pad.decibel)), id, [-36, 36])
+                + parameter("VolumeVelScale", 1, id, [0, 1])
+                + element("OneShotEnvelope", {}, parameter("FadeInTime", 0, id, [0, 2000])
+                    + element("SustainMode", {}, value("LomId", 0) + value("Manual", pad.gated ? 1 : 0) + automationTarget(id))
+                    + parameter("FadeOutTime", Math.max(0, Math.min(2000, pad.fadeOutMillis)), id, [0, 2000])))
+            + element("Globals", {}, value("NumVoices", 1) + value("RetriggerMode", true) + value("IsSimpler", true)
+                + value("PlaybackMode", 1)))
+        return element("DrumBranch", {Id: index}, value("LomId", 0)
+            + element("Name", {}, value("EffectiveName", pad.name) + value("UserName", pad.name) + value("Annotation", "")
+                + value("MemorizedFirstClipName", ""))
+            + value("IsSelected", index === 0)
+            + element("DeviceChain", {}, element("MidiToAudioDeviceChain", {Id: 0},
+                element("Devices", {}, simpler) + element("SignalModulations", {}, "")))
+            + range("BranchSelectorRange", 0, 0) + value("IsSoloed", false)
+            + element("MixerDevice", {}, value("LomId", 0) + toggle("On", true, id) + toggle("Speaker", !pad.mute, id)
+                + parameter("Volume", 1, id, [0.0003162277571, 1.99526238]) + parameter("Panorama", pad.pan, id, [-1, 1])
+                + element("SendInfos", {}, ""))
+            + element("BranchInfo", {}, value("ReceivingNote", 128 - pad.key) + value("SendingNote", 60)
+                + value("ChokeGroup", pad.choke ? 1 : 0)))
+    }
+    const range = (tag: string, min: int, max: int): string => element(tag, {},
+        value("Min", min) + value("Max", max) + value("CrossfadeMin", min) + value("CrossfadeMax", max))
 
     const routing = (tag: string, target: string, upper: string, lower: string = ""): string => element(tag, {},
         value("Target", target) + value("UpperDisplayString", upper) + value("LowerDisplayString", lower))

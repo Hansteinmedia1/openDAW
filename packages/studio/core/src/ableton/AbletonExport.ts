@@ -11,6 +11,8 @@ import {
     NoteEventBox,
     NoteEventCollectionBox,
     NoteRegionBox,
+    PlayfieldDeviceBox,
+    PlayfieldSampleBox,
     TrackBox,
     ValueEventCollectionBox,
     WarpMarkerBox
@@ -30,18 +32,19 @@ export namespace AbletonExport {
         const bpm = timelineBox.bpm.getValue()
         const warnings: Array<string> = []
         const files: Array<File> = []
-        type Sample = { path: string, sampleRate: number, seconds: number }
+        type Sample = { path: string, sampleRate: number, seconds: number, frames: number }
         const samplePaths = UUID.newSet<{ uuid: UUID.Bytes, value: Option<Sample> }>(entry => entry.uuid)
         const resolveSample = (fileBox: AudioFileBox): Option<Sample> => {
             const uuid = fileBox.address.uuid
             const known = samplePaths.opt(uuid)
             if (known.nonEmpty()) {return known.unwrap().value}
             const resolved = samples(uuid).map(data => {
+                const frames = data.numberOfFrames
                 const baseName = safeName(fileBox.fileName.getValue().replace(/\.[a-z0-9]{2,4}$/i, "")) || "Sample"
                 const fileName = `${baseName}-${UUID.toString(uuid).slice(0, 8)}.wav`
                 const path = `Samples/Imported/${fileName}`
                 files.push({path, buffer: WavFile.encodeInts24(data)})
-                return {path, sampleRate: data.sampleRate, seconds: data.numberOfFrames / data.sampleRate}
+                return {path, sampleRate: data.sampleRate, seconds: frames / data.sampleRate, frames}
             })
             if (resolved.isEmpty()) {warnings.push(`${fileBox.fileName.getValue()}: audio data not loaded, its regions are skipped`)}
             samplePaths.add({uuid, value: resolved})
@@ -86,13 +89,33 @@ export namespace AbletonExport {
                 }
             })
         }
+        // A Playfield becomes a Drum Rack: one pad per sample on its key, the samples are written next to the set
+        const writeDrumPads = (device: PlayfieldDeviceBox): ReadonlyArray<AbletonLiveSetWriter.DrumPad> =>
+            device.samples.pointerHub.incoming()
+                .map(({box}) => asInstanceOf(box, PlayfieldSampleBox))
+                .sort((padA, padB) => padA.index.getValue() - padB.index.getValue())
+                .flatMap(pad => {
+                    const fileBox = asInstanceOf(pad.file.targetVertex.unwrap("No file").box, AudioFileBox)
+                    const name = fileBox.fileName.getValue().replace(/\.[a-z0-9]{2,4}$/i, "")
+                    if (pad.gate.getValue() === 2) {warnings.push(`${name}: looping is not exported, the pad plays once`)}
+                    return resolveSample(fileBox).mapOr(({path, sampleRate, frames}) => [{
+                        key: pad.index.getValue(), name, relativePath: path, sampleRate, frames,
+                        startFrame: Math.round(pad.sampleStart.getValue() * (frames - 1)),
+                        endFrame: Math.round(pad.sampleEnd.getValue() * (frames - 1)),
+                        decibel: pad.volume.getValue(), pan: pad.panning.getValue(), cents: pad.pitch.getValue(),
+                        mute: pad.mute.getValue(), choke: pad.exclude.getValue(), gated: pad.gate.getValue() === 1,
+                        fadeOutMillis: pad.release.getValue() * 1000.0
+                    }], [])
+                })
         const tracks: Array<AbletonLiveSetWriter.Track> = []
         rootBox.audioUnits.pointerHub.incoming()
             .map(({box}) => asInstanceOf(box, AudioUnitBox))
             .filter(unit => unit.type.getValue() === AudioUnitType.Instrument)
             .sort((unitA, unitB) => unitA.index.getValue() - unitB.index.getValue())
             .forEach(unit => {
-                const label = DeviceBoxUtils.lookupLabelField(unit.input.pointerHub.incoming().at(0)?.box).getValue()
+                const input = unit.input.pointerHub.incoming().at(0)?.box
+                const label = DeviceBoxUtils.lookupLabelField(input).getValue()
+                const drumPads = isInstanceOf(input, PlayfieldDeviceBox) ? writeDrumPads(input) : []
                 const trackBoxes = unit.tracks.pointerHub.incoming()
                     .map(({box}) => asInstanceOf(box, TrackBox))
                     .filter(track => track.type.getValue() === TrackType.Notes || track.type.getValue() === TrackType.Audio)
@@ -104,6 +127,7 @@ export namespace AbletonExport {
                         name: trackBoxes.length > 1 ? `${label} ${index + 1}` : label,
                         type: isNotes ? "notes" : "audio",
                         volume: dbToGain(unit.volume.getValue()), pan: unit.panning.getValue(), mute: unit.mute.getValue(),
+                        drumPads: isNotes && index === 0 ? drumPads : [],
                         clips: regions.flatMap((region): ReadonlyArray<AbletonLiveSetWriter.NoteClip | AbletonLiveSetWriter.AudioClip> =>
                             isInstanceOf(region, NoteRegionBox) ? [writeNoteRegion(region)]
                                 : isInstanceOf(region, AudioRegionBox) ? writeAudioRegion(region).mapOr(clip => [clip], []) : [])

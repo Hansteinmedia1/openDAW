@@ -49,6 +49,34 @@ describe("AbletonLiveSetWriter", () => {
         expect(document.querySelector("TimeSignature > Manual")?.getAttribute("Value")).toBe("200")
         expect(document.querySelectorAll("MidiTrack ClipSlotList").length).toBe(2)
     })
+    it("writes a Drum Rack with one Simpler per pad", () => {
+        const pad = {
+            name: "Kick & Co", relativePath: "Samples/Imported/Kick.wav", sampleRate: 48000, frames: 24000, startFrame: 0, endFrame: 23999,
+            decibel: -6, pan: 0.25, cents: -275, mute: false, choke: false, gated: false, fadeOutMillis: 20
+        }
+        const xml = AbletonLiveSetWriter.write({bpm: 120, numerator: 4, denominator: 4, locators: [], tracks: [
+            {name: "Drums", type: "notes", volume: 1, pan: 0, mute: false, clips: [],
+                drumPads: [{...pad, key: 36}, {...pad, key: 42, name: "Hat", choke: true, gated: true, mute: true}]},
+            {name: "Keys", type: "notes", volume: 1, pan: 0, mute: false, clips: []}]})
+        const document = new DOMParser().parseFromString(xml, "application/xml")
+        expect(document.getElementsByTagName("parsererror").length).toBe(0)
+        const pads = [...document.querySelectorAll("MidiTrack DrumGroupDevice > Branches > DrumBranch")]
+        const read = (node: Element, path: string) => node.querySelector(path)?.getAttribute("Value")
+        expect(document.querySelectorAll("DrumGroupDevice").length).toBe(1)
+        expect(pads.map(node => read(node, "BranchInfo > ReceivingNote"))).toEqual(["92", "86"])
+        expect(pads.map(node => read(node, "BranchInfo > ChokeGroup"))).toEqual(["0", "1"])
+        expect(pads.map(node => read(node, "MixerDevice > Speaker > Manual"))).toEqual(["true", "false"])
+        expect(pads.map(node => read(node, "OneShotEnvelope > SustainMode > Manual"))).toEqual(["0", "1"])
+        expect(read(pads[0], "Name > EffectiveName")).toBe("Kick & Co")
+        expect(read(pads[0], "MultiSamplePart FileRef > RelativePath")).toBe("Samples/Imported/Kick.wav")
+        expect([read(pads[0], "MultiSamplePart > SampleEnd"), read(pads[0], "SampleRef > DefaultDuration")]).toEqual(["23999", "24000"])
+        expect(read(pads[0], "SampleWarpProperties > IsWarped")).toBe("false")
+        expect([read(pads[0], "Pitch > TransposeKey > Manual"), read(pads[0], "Pitch > TransposeFine > Manual")]).toEqual(["-3", "25"])
+        expect([read(pads[0], "VolumeAndPan > Volume > Manual"), read(pads[0], "MixerDevice > Panorama > Manual")]).toEqual(["-6", "0.25"])
+        expect(read(pads[0], "Globals > PlaybackMode")).toBe("1")
+        const targets = [...document.querySelectorAll("AutomationTarget, ModulationTarget")].map(node => node.getAttribute("Id"))
+        expect(new Set(targets).size).toBe(targets.length)
+    })
 })
 
 describe("AbletonExport", () => {
