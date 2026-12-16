@@ -9,6 +9,7 @@ import {SampleUploadPage} from "@/ui/pages/SampleUploadPage.tsx"
 import {Footer} from "@/ui/Footer"
 import {RoomStatus} from "@/ui/RoomStatus"
 import {ChatOverlay} from "@/ui/ChatOverlay"
+import {VideoWindowOverlay} from "@/ui/video-window/VideoWindow"
 import {ColorsPage} from "@/ui/pages/ColorsPage"
 import {Header} from "@/ui/header/Header"
 import {ErrorsPage} from "@/ui/pages/ErrorsPage.tsx"
@@ -98,6 +99,7 @@ export const App = (service: StudioService) => {
                 ]}
             />
             <ChatOverlay lifecycle={terminator} service={service}/>
+            <VideoWindowOverlay lifecycle={terminator} service={service}/>
             {footer}
         </Frag>
     )

@@ -1,4 +1,5 @@
 import {asInstanceOf, byte, int, isDefined, isInstanceOf, Nullable, panic, UUID} from "@opendaw/lib-std"
+import {VideoWindow} from "@/ui/video-window/VideoWindow"
 import {Box} from "@opendaw/lib-box"
 import {Interpolation, ppqn, PPQN, TimeBase} from "@opendaw/lib-dsp"
 import {
@@ -117,6 +118,8 @@ export namespace AgentBridge {
             controller(channel: number, controller: number, value: number): void
         }
         notes(regionUuid: string): ReadonlyArray<NoteInfo>
+        // Video window for practising along: open/close and the last synchronised state
+        video: { show(on: boolean): void, status(): typeof VideoWindow.status }
         setTempo(plan: TempoPlan): void
         toSeconds(positions: ReadonlyArray<ppqn>): ReadonlyArray<number>
     }
@@ -176,6 +179,7 @@ export namespace AgentBridge {
             },
             notes: regionUuid => notes(service, regionUuid),
             setTempo: plan => setTempo(service, plan),
+            video: {show: on => VideoWindow.visible.setValue(on), status: () => ({...VideoWindow.status})},
             toSeconds: positions => positions.map(position => service.project.tempoMap.ppqnToSeconds(position))
         }
     }

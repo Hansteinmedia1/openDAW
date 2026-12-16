@@ -1,4 +1,5 @@
 import {EmptyExec} from "@opendaw/lib-std"
+import {VideoWindow} from "@/ui/video-window/VideoWindow"
 import {Browser, Files} from "@opendaw/lib-dom"
 import {RouteLocation} from "@opendaw/lib-jsx"
 import {Promises} from "@opendaw/lib-runtime"
@@ -124,6 +125,9 @@ export const populateStudioMenu = (service: StudioService) => {
                                 .setTriggerProcedure(() => WatchPulse.pair(service)))),
                     MenuItem.default({label: "Lines (Bild zur Musik)", icon: IconSymbol.Shadertoy, selectable: service.hasProfile})
                         .setTriggerProcedure(() => service.switchScreen("lines")),
+                    MenuItem.default({label: "Video-Fenster", icon: IconSymbol.Play, selectable: service.hasProfile,
+                        checked: VideoWindow.visible.getValue()})
+                        .setTriggerProcedure(() => VideoWindow.toggle()),
                     MenuItem.default({
                         label: "Show MIDI-Keyboard",
                         icon: IconSymbol.Piano,
