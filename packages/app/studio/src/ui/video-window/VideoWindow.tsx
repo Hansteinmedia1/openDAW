@@ -4,6 +4,7 @@ import {DefaultObservableValue, Lifecycle, Terminable, Terminator, UUID} from "@
 import {AnimationFrame, Events, Html} from "@opendaw/lib-dom"
 import {StudioService} from "@/service/StudioService"
 import {VideoStore} from "@/ui/video-window/VideoStore"
+import {ServerProjects} from "@/project/ServerProjects"
 
 const className = Html.adoptStyleSheet(css, "VideoWindow")
 const GeometryKey = "basalt-video-window"
@@ -99,8 +100,12 @@ export const VideoWindowOverlay = ({lifecycle, service}: Construct) => {
         name.textContent = file.name
         VideoWindow.status.file = file.name
     }
-    const projectKey = (): string | null => service.projectProfileService.getValue()
-        .map(profile => UUID.toString(profile.uuid)).unwrapOrNull()
+    // A shared server project gets a new local profile each time it is opened, so it is keyed by its server id
+    const projectKey = (): string | null => {
+        const shared = ServerProjects.sharedProject().unwrapOrNull()
+        if (shared !== null) {return `server:${shared.space}:${shared.uuid}`}
+        return service.projectProfileService.getValue().map(profile => UUID.toString(profile.uuid)).unwrapOrNull()
+    }
     const loadForProject = () => {
         const key = projectKey()
         if (key === currentKey) {return}
