@@ -55,6 +55,7 @@ import {
     AudioWorklets,
     CloudAuthManager,
     AbletonService,
+    ReaperService,
     DawProjectService,
     EngineFacade,
     EngineWorklet,
@@ -293,6 +294,12 @@ export class StudioService implements ProjectEnv {
         (await AbletonService.importLiveSet(this.sampleService))
             .ifSome(skeleton => this.#projectProfileService
                 .setProject(Project.fromSkeleton(this, skeleton), "Ableton Live Set"))
+    }
+
+    async importReaperProject() {
+        (await ReaperService.importProject(this.sampleService))
+            .ifSome(skeleton => this.#projectProfileService
+                .setProject(Project.fromSkeleton(this, skeleton), "Reaper Project"))
     }
 
     async importDawproject() {

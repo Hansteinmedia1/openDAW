@@ -64,6 +64,7 @@ export namespace SpotlightStudioEntries {
             ["Import Preset Bundle...", ["Presets"], IconSymbol.Box, () => service.importPreset()],
             ["Import DAWproject...", ["Bitwig", "Studio One"], IconSymbol.FileList, () => service.importDawproject()],
             ["Import Ableton Live Set...", ["Ableton", "als"], IconSymbol.FileList, () => service.importAbletonLiveSet()],
+            ["Import Reaper Project...", ["Reaper", "rpp"], IconSymbol.FileList, () => service.importReaperProject()],
             ["Export Ableton Live Set...", ["Ableton", "als"], IconSymbol.FileList, () => service.exportAbletonLiveSet()],
             ["In Stems trennen...", ["Neural Demux", "Split", "Separate", "Stems"], IconSymbol.Robot, () => NeuralDemux.run(service)]
         ]

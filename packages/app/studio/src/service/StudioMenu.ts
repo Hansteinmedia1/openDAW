@@ -66,10 +66,15 @@ export const populateStudioMenu = (service: StudioService) => {
                                 .setTriggerProcedure(() => service.soundfontService.browse(true)),
                             MenuItem.default({label: "Preset Bundle..."})
                                 .setTriggerProcedure(() => service.importPreset().then(EmptyExec)),
-                            MenuItem.default({label: "DAWproject..."})
-                                .setTriggerProcedure(() => service.importDawproject().then(EmptyExec, EmptyExec)),
-                            MenuItem.default({label: "Ableton Live Set..."})
-                                .setTriggerProcedure(() => service.importAbletonLiveSet().then(EmptyExec, EmptyExec))
+                            MenuItem.default({label: "Project"})
+                                .setRuntimeChildrenProcedure(projects => projects.addMenuItem(
+                                    MenuItem.default({label: "DAWproject..."})
+                                        .setTriggerProcedure(() => service.importDawproject().then(EmptyExec, EmptyExec)),
+                                    MenuItem.default({label: "Ableton Live Set..."})
+                                        .setTriggerProcedure(() => service.importAbletonLiveSet().then(EmptyExec, EmptyExec)),
+                                    MenuItem.default({label: "Reaper Project..."})
+                                        .setTriggerProcedure(() => service.importReaperProject().then(EmptyExec, EmptyExec))
+                                ))
                         )),
                     MenuItem.default({label: "Export", selectable: service.hasProfile})
                         .setRuntimeChildrenProcedure(parent => parent.addMenuItem(

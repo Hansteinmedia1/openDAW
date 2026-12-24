@@ -57,6 +57,10 @@ export namespace FilePickerAcceptTypes {
         description: "Ableton Live Set",
         accept: {"application/octet-stream": [".als"]}
     }
+    export const ReaperProjectFileType: FilePickerAcceptType = {
+        description: "Reaper Project",
+        accept: {"application/octet-stream": [".rpp"]}
+    }
     export const JsonFileType: FilePickerAcceptType = {
         description: "json",
         accept: {"application/json": [".json"]}
